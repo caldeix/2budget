@@ -12,10 +12,11 @@
 "use client"
 
 import type React from "react"
-import { useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import type { User } from "firebase/auth"
 import type { FirebaseServices } from "@/lib/cloud/firebase"
 import { Button } from "@/components/ui/button"
+import { FormError } from "@/components/ui/form-error"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { clearAllData, downloadAppData, emptyAppData, hasAppData, loadData } from "@/lib/storage"
@@ -23,15 +24,19 @@ import {
   createHousehold,
   createInvite,
   joinHousehold,
+  cancelInvite,
   leaveHousehold,
+  listInvites,
+  removeMember,
   unlockExtractableDek,
   type HouseholdInfo,
+  type PendingInvite,
 } from "@/lib/cloud/repository"
 import { formatCode } from "@/lib/cloud/crypto"
 import { clearVaultCache } from "@/lib/cloud/vault-cache"
 import { getErrorMessage } from "@/lib/cloud/auth"
 import { MasterPasswordFields, validateNewMasterPassword } from "@/components/master-password-fields"
-import { AlertTriangle, Copy, Download, Home, LogOut, UserPlus, Users } from "lucide-react"
+import { AlertTriangle, Copy, Download, Home, LogOut, UserMinus, UserPlus, Users, X } from "lucide-react"
 
 interface HouseholdSetupProps {
   services: FirebaseServices
@@ -79,10 +84,10 @@ export function HouseholdSetup({ services, user, singleMode, onRecoveryCode }: H
     try {
       if (choice === "create") {
         const initial = hasLocalData && uploadLocal ? localData : { ...emptyAppData, config: localData.config }
-        const { recoveryCode } = await createHousehold(services.db, user.uid, user.email ?? "", initial, masterPassword)
+        // El código se enseña en cuanto el hogar existe, aunque luego falle la subida de los datos.
+        await createHousehold(services.db, user.uid, user.email ?? "", initial, masterPassword, onRecoveryCode)
         // Solo cuando la subida ha terminado bien se vacía la copia local (o si se pidió borrarla).
         if (hasLocalData && (uploadLocal || deleteLocal)) clearAllData()
-        onRecoveryCode(recoveryCode)
       } else {
         const { recoveryCode } = await joinHousehold(services.db, code, user.uid, user.email ?? "", masterPassword)
         if (hasLocalData && deleteLocal) clearAllData()
@@ -197,7 +202,7 @@ export function HouseholdSetup({ services, user, singleMode, onRecoveryCode }: H
             onRepeatChange={setMasterRepeat}
           />
 
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          <FormError message={error} />
 
           <div className="flex justify-end gap-2">
             {!singleMode && (
@@ -261,6 +266,9 @@ export function HouseholdManager({
   const [inviteMasterPassword, setInviteMasterPassword] = useState("")
   const [copied, setCopied] = useState(false)
   const [isConfirmingLeave, setIsConfirmingLeave] = useState(false)
+  // A quién se va a quitar del hogar (3.22.0), mientras se confirma.
+  const [memberToRemove, setMemberToRemove] = useState<string | null>(null)
+  const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([])
   const [error, setError] = useState<string | null>(null)
   const [isBusy, setIsBusy] = useState(false)
 
@@ -268,6 +276,40 @@ export function HouseholdManager({
   const isAlone = members.length <= 1
   // En modo individual, con un solo miembro, el hogar es "tu espacio" y no se invita a nadie.
   const isPersonalSpace = Boolean(singleMode) && isAlone
+  const memberLabel = (uid: string) => info?.memberEmails[uid] || (info?.roles[uid] === "person2" ? person2Name : person1Name)
+
+  // Invitaciones sin usar (3.22.0): se ven y se pueden anular. Si las reglas aún no lo permiten, no se enseñan.
+  const refreshInvites = useCallback(() => {
+    listInvites(services.db, householdId).then(setPendingInvites, () => setPendingInvites([]))
+  }, [services.db, householdId])
+  useEffect(() => {
+    if (isAlone && !isPersonalSpace) refreshInvites()
+  }, [isAlone, isPersonalSpace, refreshInvites])
+
+  const handleCancelInvite = async (id: string) => {
+    setError(null)
+    try {
+      await cancelInvite(services.db, id)
+      if (invite && invite.code.startsWith(id)) setInvite(null)
+      refreshInvites()
+    } catch (err) {
+      setError(getErrorMessage(err))
+    }
+  }
+
+  const handleRemoveMember = async () => {
+    if (!memberToRemove) return
+    setError(null)
+    setIsBusy(true)
+    try {
+      await removeMember(services.db, householdId, user.uid, memberToRemove)
+      setMemberToRemove(null)
+    } catch (err) {
+      setError(getErrorMessage(err))
+    } finally {
+      setIsBusy(false)
+    }
+  }
 
   // La invitación lleva una copia de la clave del hogar: para sacarla hace falta la contraseña maestra.
   const handleInvite = async (e: React.FormEvent) => {
@@ -280,6 +322,7 @@ export function HouseholdManager({
       setInvite(await createInvite(services.db, householdId, user.uid, dek, invite?.code))
       setInviteMasterPassword("")
       setCopied(false)
+      refreshInvites()
     } catch (err) {
       setError(getErrorMessage(err))
     } finally {
@@ -328,12 +371,42 @@ export function HouseholdManager({
                 {info?.memberEmails[uid] ?? "Miembro"}
                 {uid === user.uid && <span className="text-muted-foreground"> (tú)</span>}
               </span>
-              <span className="text-xs text-muted-foreground shrink-0 ml-2">
+              <span className="flex items-center gap-1 text-xs text-muted-foreground shrink-0 ml-2">
                 {info?.roles[uid] === "person2" ? person2Name : person1Name}
+                {uid !== user.uid && (
+                  <button
+                    type="button"
+                    onClick={() => setMemberToRemove(uid)}
+                    className="-my-2 -mr-2 p-2 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                    aria-label={`Quitar a ${memberLabel(uid)} del hogar`}
+                    title="Quitar del hogar"
+                  >
+                    <UserMinus className="h-4 w-4" />
+                  </button>
+                )}
               </span>
             </li>
           ))}
         </ul>
+      )}
+
+      {/* Quitar a la pareja (3.22.0): sobre todo para una ruptura. */}
+      {memberToRemove && (
+        <div role="alertdialog" aria-label="Quitar del hogar" className="rounded-2xl border border-destructive/40 p-4 space-y-3">
+          <p className="text-sm text-foreground">
+            {memberLabel(memberToRemove)} dejará de ver los datos del hogar desde ya, y se borran sus copias de la clave.
+            Lo que haya exportado o tenga guardado en su dispositivo no se puede quitar. Para volver necesitará una
+            invitación nueva.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => setMemberToRemove(null)} disabled={isBusy}>
+              Cancelar
+            </Button>
+            <Button type="button" variant="destructive" size="sm" onClick={handleRemoveMember} disabled={isBusy}>
+              {isBusy ? "Quitando..." : "Quitar del hogar"}
+            </Button>
+          </div>
+        </div>
       )}
 
       {/* Privacidad en pareja: cada uno decide sobre sus propias transacciones (ver lib/privacy.ts). */}
@@ -393,6 +466,27 @@ export function HouseholdManager({
           <Button type="submit" variant="outline" className="w-full" disabled={isBusy}>
             <UserPlus className="h-4 w-4 mr-2" /> {invite ? "Generar otro código" : "Generar código de invitación"}
           </Button>
+          {/* Invitaciones sin usar (3.22.0): un código enviado por error se puede anular. */}
+          {pendingInvites.length > 0 && (
+            <div className="space-y-2 border-t pt-3">
+              <p className="text-xs font-medium text-muted-foreground">Códigos sin usar</p>
+              <ul className="space-y-1">
+                {pendingInvites.map((pending) => (
+                  <li key={pending.id} className="flex items-center justify-between gap-2 text-sm">
+                    <span className="text-foreground">
+                      <span className="font-mono">{formatCode(pending.id)}-…</span>{" "}
+                      <span className="text-xs text-muted-foreground">
+                        caduca el {pending.expiresAt.toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" })}
+                      </span>
+                    </span>
+                    <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={() => handleCancelInvite(pending.id)}>
+                      <X className="h-4 w-4 mr-1" /> Anular
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </form>
       )}
 
@@ -426,7 +520,7 @@ export function HouseholdManager({
         </Button>
       )}
 
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      <FormError message={error} />
     </div>
   )
 }

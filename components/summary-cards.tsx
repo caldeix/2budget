@@ -346,8 +346,8 @@ export function SummaryCards({
             </div>
             {nonComputableExpenses > 0 && (
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground text-xs opacity-70">No computables:</span>
-                <span className="text-gray-500 font-medium">{formatCurrency(nonComputableExpenses)}</span>
+                <span className="text-muted-foreground text-xs">No computables:</span>
+                <span className="text-muted-foreground font-medium">{formatCurrency(nonComputableExpenses)}</span>
               </div>
             )}
           </div>
@@ -451,15 +451,19 @@ export function SummaryCards({
         )}
       </div>
       {/* Puntos del carrusel (solo móvil) */}
-      <div className="flex justify-center gap-2 md:hidden">
+      {/* Cada punto se pulsa en un área de 44 px de alto; el margen negativo no separa más las tarjetas. */}
+      <div className="flex justify-center md:hidden -my-3">
         {Array.from({ length: cardCount }, (_, i) => (
           <button
             key={i}
             type="button"
             onClick={() => scrollToCard(i)}
             aria-label={`Ver tarjeta ${i + 1} de ${cardCount}`}
-            className={cn("h-2 rounded-full transition-all", i === activeCard ? "w-5 bg-primary" : "w-2 bg-muted-foreground/30")}
-          />
+            aria-current={i === activeCard}
+            className="flex h-11 min-w-9 items-center justify-center"
+          >
+            <span className={cn("h-2 rounded-full transition-all", i === activeCard ? "w-5 bg-primary" : "w-2 bg-muted-foreground/30")} />
+          </button>
         ))}
       </div>
     </div>

@@ -2,7 +2,7 @@
  * @file components/app-tour.tsx
  * @description Tour guiado de bienvenida. Resalta cada parte de la app con un borde dorado,
  *              oscurece el resto y muestra un tooltip con lo que hace, el paso ("3/14") y el
- *              botón "Siguiente" ("Finalizar" en el último). No se puede saltar ni cerrar, y
+ *              botón "Siguiente" ("Finalizar" en el último), con "Saltar" al lado (3.20.0), y
  *              mientras dura no se puede tocar la app (la capa de encima recoge los clics).
  *
  *              Cada paso apunta a un elemento con `data-tour="…"`. Si hay varios (p. ej. la fila
@@ -101,7 +101,7 @@ interface AppTourProps {
 
 /**
  * @function AppTour
- * @description Muestra el tour con los pasos dados. Llama a `onFinish` al pulsar "Finalizar".
+ * @description Muestra el tour con los pasos dados. Llama a `onFinish` al pulsar "Finalizar" o "Saltar".
  */
 export function AppTour({ steps, onFinish, onOpenChange }: AppTourProps) {
   // Los pasos se fijan al empezar, según lo que se ve en esta pantalla (móvil o PC). Los que van
@@ -196,6 +196,12 @@ export function AppTour({ steps, onFinish, onOpenChange }: AppTourProps) {
     }
   }, [activeSteps, index, onFinish, onOpenChange])
 
+  /** Saltar el tour (3.20.0): cuenta como visto; se puede repetir desde la Ayuda. */
+  const handleSkip = useCallback(() => {
+    onOpenChange?.(null)
+    onFinish()
+  }, [onFinish, onOpenChange])
+
   // Si no hay nada que enseñar (no debería pasar), el tour termina solo.
   useEffect(() => {
     if (activeSteps !== null && activeSteps.length === 0) onFinish()
@@ -265,9 +271,16 @@ export function AppTour({ steps, onFinish, onOpenChange }: AppTourProps) {
           <span className="text-xs text-muted-foreground">
             {index + 1}/{activeSteps?.length}
           </span>
-          <Button ref={nextButtonRef} size="sm" onClick={handleNext}>
-            {isLast ? "Finalizar" : "Siguiente"}
-          </Button>
+          <div className="flex items-center gap-2">
+            {!isLast && (
+              <Button size="sm" variant="ghost" onClick={handleSkip}>
+                Saltar
+              </Button>
+            )}
+            <Button ref={nextButtonRef} size="sm" onClick={handleNext}>
+              {isLast ? "Finalizar" : "Siguiente"}
+            </Button>
+          </div>
         </div>
       </div>
     </div>,

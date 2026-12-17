@@ -83,7 +83,7 @@ export function TrendsStrip({ trends, month, year, isCurrentMonth, ownerLabel }:
         <button
           type="button"
           onClick={dismiss}
-          className="text-muted-foreground hover:text-foreground p-1 -m-1"
+          className="text-muted-foreground hover:text-foreground p-3.5 -m-3.5"
           aria-label="Ocultar las tendencias de este mes"
           title="Ocultar las tendencias de este mes"
         >

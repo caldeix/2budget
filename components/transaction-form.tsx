@@ -13,7 +13,7 @@
 
 import type React from "react"
 
-import { useState, useEffect, useMemo } from "react"
+import { useState, useEffect, useMemo, useRef } from "react"
 import type { Transaction, TransactionFormData } from "@/types"
 import { Modal } from "@/components/ui/modal" // Componente base del modal.
 import { Button } from "@/components/ui/button" // Componente de botón.
@@ -76,6 +76,8 @@ interface TransactionFormProps {
   nameSuggestions?: NameSuggestion[]
   categories: Category[]
   minDate?: string
+  /** Si una fecha cae en un mes cerrado (3.18.2): no se puede pasar una transacción a él. */
+  isDateLocked?: (date: string) => boolean
   viewerRole?: "person1" | "person2" | null
   /** Etiquetas ya usadas, para sugerirlas (3.10.0, ver `lib/tags.ts`). */
   tagSuggestions?: string[]
@@ -99,6 +101,7 @@ export function TransactionForm({
   nameSuggestions = [],
   categories,
   minDate,
+  isDateLocked,
   viewerRole,
   tagSuggestions = [],
 }: TransactionFormProps) {
@@ -155,6 +158,15 @@ export function TransactionForm({
   // Fecha mínima efectiva: al editar, la fecha que ya tenía la transacción no se rechaza.
   const effectiveMinDate = minDate && transaction && transaction.date < minDate ? transaction.date : minDate
   const isDateTooEarly = effectiveMinDate !== undefined && formData.date < effectiveMinDate
+  // Tampoco se puede pasar a un mes ya cerrado (sí dejarla en el que estaba).
+  const isDateInClosedMonth =
+    !isDateTooEarly &&
+    formData.date.slice(0, 7) !== transaction?.date.slice(0, 7) &&
+    Boolean(isDateLocked?.(formData.date))
+
+  // Cómo estaba el formulario al abrirlo, para saber si hay algo escrito sin guardar (3.19.0).
+  const initialFormRef = useRef(formData)
+  const hasUnsavedChanges = JSON.stringify(formData) !== JSON.stringify(initialFormRef.current)
 
   /**
    * `useEffect` para inicializar el formulario cuando se abre el modal
@@ -163,7 +175,7 @@ export function TransactionForm({
   useEffect(() => {
     if (transaction) {
       // Si hay una transacción para editar, precarga sus datos en el formulario.
-      setFormData({
+      initialFormRef.current = {
         type: transaction.type,
         category: transaction.category,
         name: transaction.name,
@@ -174,11 +186,12 @@ export function TransactionForm({
         date: transaction.date,
         nonComputable: transaction.nonComputable || false,
         categoryId: transaction.categoryId,
-      })
+        tag: transaction.tag ?? "",
+      }
       setCategoryTouched(true)
     } else {
       // Si no hay transacción (es una nueva), reinicia el formulario a sus valores por defecto.
-      setFormData({
+      initialFormRef.current = {
         type: "expense",
         category: "variable",
         name: "",
@@ -189,9 +202,11 @@ export function TransactionForm({
         date: getTodayDate(),
         nonComputable: false,
         categoryId: undefined,
-      })
+        tag: "",
+      }
       setCategoryTouched(false)
     }
+    setFormData(initialFormRef.current)
   }, [transaction, isOpen, defaultOwner, defaultPerson1Percentage]) // Se ejecuta al abrir, al cambiar la transacción o el modo.
 
   // Sugerencias de nombre: las del mismo tipo que contienen lo escrito (sin contar el nombre exacto).
@@ -307,7 +322,7 @@ export function TransactionForm({
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={transaction ? "Editar Transacción" : "Nueva Transacción"} size="md">
+    <Modal isOpen={isOpen} onClose={onClose} title={transaction ? "Editar Transacción" : "Nueva Transacción"} size="md" hasUnsavedChanges={hasUnsavedChanges}>
       <form onSubmit={handleSubmit} className="p-6 space-y-6">
         {/* Tipo (ingreso, gasto fijo o variable: `type` + `category` en un solo selector) y Categoría */}
         <div data-tour="form-type" className="grid grid-cols-2 gap-4">
@@ -424,6 +439,9 @@ export function TransactionForm({
             role="combobox"
             aria-expanded={isSuggesting}
             aria-controls="name-suggestions"
+            aria-autocomplete="list"
+            // La sugerencia elegida con las flechas se anuncia (3.22.1); antes el lector no decía cuál era.
+            aria-activedescendant={isSuggesting && highlighted >= 0 ? `name-suggestion-${highlighted}` : undefined}
             required
           />
           {/* Nombres ya usados que coinciden con lo escrito: se pulsa uno en vez de escribirlo entero. */}
@@ -436,6 +454,7 @@ export function TransactionForm({
               {suggestions.map((s, i) => (
                 <li
                   key={s.name}
+                  id={`name-suggestion-${i}`}
                   role="option"
                   aria-selected={i === highlighted}
                   // `mousedown` (no `click`): se elige antes de que el input pierda el foco.
@@ -509,6 +528,9 @@ export function TransactionForm({
                 adelante.
               </p>
             )}
+            {isDateInClosedMonth && (
+              <p className="mt-1 text-xs text-destructive">Ese mes ya está cerrado: elige una fecha de un mes abierto.</p>
+            )}
           </div>
         </div>
 
@@ -576,7 +598,7 @@ export function TransactionForm({
           <Button type="button" variant="outline" onClick={onClose}>
             Cancelar
           </Button>
-          <Button type="submit" disabled={!formData.name || formData.amount < 0 || isDateTooEarly}>
+          <Button type="submit" disabled={!formData.name || formData.amount < 0 || isDateTooEarly || isDateInClosedMonth}>
             {transaction ? "Actualizar" : "Crear"} {/* Texto del botón cambia según si es edición o creación. */}
           </Button>
         </div>

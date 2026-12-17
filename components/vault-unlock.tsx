@@ -11,6 +11,7 @@
 import type React from "react"
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
+import { FormError } from "@/components/ui/form-error"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import type { CloudSession } from "@/hooks/use-cloud-session"
@@ -32,6 +33,8 @@ interface VaultUnlockProps {
 export function VaultUnlock({ session, vault, onRecoveryCode }: VaultUnlockProps) {
   const [password, setPassword] = useState("")
   const [error, setError] = useState<string | null>(null)
+  // Aparte: se enseña junto al botón de cerrar sesión, no en el formulario.
+  const [signOutError, setSignOutError] = useState<string | null>(null)
   const [isBusy, setIsBusy] = useState(false)
   const [showForgotten, setShowForgotten] = useState(false)
   const [isConfirmingLeave, setIsConfirmingLeave] = useState(false)
@@ -110,7 +113,7 @@ export function VaultUnlock({ session, vault, onRecoveryCode }: VaultUnlockProps
             />
           </div>
 
-          {error && !showForgotten && <p className="text-sm text-destructive">{error}</p>}
+          <FormError message={showForgotten ? null : error} />
 
           <Button type="submit" className="w-full" disabled={isBusy}>
             {isBusy ? "Desbloqueando..." : "Desbloquear"}
@@ -150,7 +153,7 @@ export function VaultUnlock({ session, vault, onRecoveryCode }: VaultUnlockProps
                   onPasswordChange={setNewMaster}
                   onRepeatChange={setNewMasterRepeat}
                 />
-                {error && <p className="text-sm text-destructive">{error}</p>}
+                <FormError message={error} />
                 <Button type="submit" size="sm" className="w-full" disabled={isBusy}>
                   {isBusy ? "Recuperando..." : "Recuperar con el código"}
                 </Button>
@@ -183,7 +186,7 @@ export function VaultUnlock({ session, vault, onRecoveryCode }: VaultUnlockProps
             </div>
           )}
           {session.services && (
-            <SignOutButton services={session.services}>
+            <SignOutButton services={session.services} onError={(err) => setSignOutError(getErrorMessage(err))}>
               {(start) => (
                 <button
                   type="button"
@@ -195,6 +198,7 @@ export function VaultUnlock({ session, vault, onRecoveryCode }: VaultUnlockProps
               )}
             </SignOutButton>
           )}
+          <FormError message={signOutError} />
         </div>
       </div>
     </div>

@@ -247,7 +247,7 @@ export function SettingsModal({
               )}
             </div>
             <p className="text-sm text-muted-foreground">
-              Las categorías se configuran en su propio botón, en los botones flotantes de abajo a la izquierda.
+              Las categorías se configuran en su propio botón, «Categorías», junto al de Configuración.
             </p>
 
             <Button onClick={handleSaveConfig} className="w-full">
@@ -301,7 +301,7 @@ export function SettingsModal({
                   : "Los datos se guardan automáticamente en tu navegador"}
               </li>
               <li>• Usa exportar/importar para hacer copias de seguridad</li>
-              <li>• Eliminar datos borrará toda la información permanentemente</li>
+              <li>• Eliminar datos borra las transacciones, los informes y las metas para siempre</li>
             </ul>
           </div>
 
@@ -362,7 +362,8 @@ export function SettingsModal({
             ¿Estás seguro de que quieres eliminar <span className="font-bold">TODOS</span> los datos?
           </p>
           <p className="text-sm text-muted-foreground">
-            Esta acción es irreversible y borrará todas tus transacciones, informes y configuraciones.
+            Esta acción es irreversible y borrará todas tus transacciones, informes y metas. Los nombres, las categorías y los
+            presupuestos se conservan.
             {isCloud && " Se borran del hogar en la nube: también desaparecen para el resto de miembros."}
           </p>
           <div className="flex justify-center gap-3 pt-4 border-t">

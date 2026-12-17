@@ -13,18 +13,19 @@
 "use client"
 
 import type React from "react"
-import { useEffect, useState, useMemo } from "react"
+import { useEffect, useRef, useState, useMemo } from "react"
 import type { MonthlyReport, Transaction } from "@/types"
 import { Modal } from "@/components/ui/modal" // Componente base del modal.
 import { Button } from "@/components/ui/button" // Componente de botón.
 import { Label } from "@/components/ui/label" // Componente de etiqueta para inputs.
-import { formatCurrency, formatMonthYear, getLastDateOfMonth } from "@/lib/utils" // Utilidades de formato y fecha.
+import { formatCurrency, formatMonthYear } from "@/lib/utils" // Utilidades de formato y fecha.
 import { isZeroMoney, subtractMoney } from "@/lib/money" // Aritmética monetaria exacta.
 import { AmountInput } from "@/components/ui/amount-input" // Input de importe que impide un tercer decimal.
 import { useCalculations } from "@/hooks/use-calculations" // Hook para cálculos financieros.
 import { shouldShowPerson2 } from "@/lib/single-mode" // Visibilidad de la Persona 2 en modo individual.
 import { isClosingAdjustment } from "@/lib/aggregations" // Ajustes de un cierre anterior.
 import { sharedBalanceUntil } from "@/lib/shared-account" // Saldo calculado de la compartida.
+import { accountsChangedSinceClosing, closingAdjustmentTransactions, isLargeAdjustment as isLargeAdjustmentOf } from "@/lib/closing"
 import { AlertTriangle, CheckCircle, Plus, Minus } from "lucide-react" // Iconos.
 
 /**
@@ -42,8 +43,8 @@ import { AlertTriangle, CheckCircle, Plus, Minus } from "lucide-react" // Iconos
  * @property {boolean} [singleMode] - Modo individual: solo se pide el dinero real de la Persona 1.
  * @property {Transaction[]} [allTransactions] - Todas las transacciones: con ellas se calcula lo acumulado
  *           en la cuenta compartida hasta el mes que se cierra.
- * @property {MonthlyReport[]} [laterSharedReports] - Cierres posteriores con compartida: si se cambia este,
- *           hay que actualizarlos también (ver `laterSharedClosings`).
+ * @property {MonthlyReport[]} [laterSharedReports] - Cierres posteriores con compartida que aún se pueden
+ *           actualizar: si cambia este, hay que actualizarlos también (ver `laterSharedClosings`).
  */
 interface MonthlyReportModalProps {
   isOpen: boolean
@@ -61,6 +62,8 @@ interface MonthlyReportModalProps {
   singleMode?: boolean
   allTransactions?: Transaction[]
   laterSharedReports?: MonthlyReport[]
+  /** Tour: los importes empiezan a 0 en vez de vacíos, para que se vean los ajustes que explica. */
+  startAtZero?: boolean
 }
 
 /**
@@ -83,15 +86,22 @@ export function MonthlyReportModal({
   singleMode,
   allTransactions,
   laterSharedReports = [],
+  startAtZero = false,
 }: MonthlyReportModalProps) {
-  // Estado para el dinero real disponible de la Persona 1.
-  const [person1RealMoney, setPerson1RealMoney] = useState(0)
-  // Estado para el dinero real disponible de la Persona 2.
-  const [person2RealMoney, setPerson2RealMoney] = useState(0)
+  // Dinero real de cada cuenta. `null` es sin escribir (3.19.0): un cierre nuevo empieza vacío, porque
+  // dejarlo a 0 sin querer anulaba el mes entero con los ajustes.
+  const [person1Typed, setPerson1RealMoney] = useState<number | null>(null)
+  const [person2Typed, setPerson2RealMoney] = useState<number | null>(null)
   // Saldo real de la cuenta compartida (solo en meses con aportaciones).
-  const [sharedRealMoney, setSharedRealMoney] = useState(0)
+  const [sharedTyped, setSharedRealMoney] = useState<number | null>(null)
+  const startsEmpty = !existingReport && !startAtZero
+  const person1RealMoney = person1Typed ?? 0
+  const person2RealMoney = person2Typed ?? 0
+  const sharedRealMoney = sharedTyped ?? 0
   // Estado para controlar si el formulario está en proceso de envío.
   const [isSubmitting, setIsSubmitting] = useState(false)
+  // Al actualizar un mes que ha cambiado desde su cierre: si se ha confirmado el dinero real.
+  const [isRealMoneyChecked, setIsRealMoneyChecked] = useState(false)
 
   // Balances calculados SIN los ajustes de un cierre anterior: al guardar, esos ajustes se
   // sustituyen por los nuevos (no se suman), así que el cálculo parte del mes "antes de ajustes".
@@ -100,12 +110,24 @@ export function MonthlyReportModal({
     [transactions],
   )
   const calculations = useCalculations(transactionsBeforeAdjustments)
+  // El mes tal como se cerró (la copia que guarda el informe), para saber si ha cambiado desde entonces.
+  const closedTransactions = useMemo(
+    () => (existingReport?.transactions ?? []).filter((t) => !isClosingAdjustment(t)),
+    [existingReport],
+  )
+  const closedCalculations = useCalculations(closedTransactions)
 
   /**
    * `useEffect` para inicializar los estados del dinero real cuando el modal se abre
    * o cuando se proporciona un informe existente (para edición).
    */
+  // Solo al abrir (3.19.0): si llega un cambio de la pareja con la ventana abierta, el informe es otro
+  // objeto y volver a rellenar borraría lo que se está escribiendo.
+  const filledForRef = useRef<string | null>(null)
   useEffect(() => {
+    const opening = isOpen ? `${year}-${month}` : null
+    if (opening === filledForRef.current) return
+    filledForRef.current = opening
     if (isOpen) {
       if (existingReport) {
         // Si hay un informe existente, precarga los valores de dinero real.
@@ -113,14 +135,16 @@ export function MonthlyReportModal({
         setPerson2RealMoney(existingReport.person2RealMoney)
         setSharedRealMoney(existingReport.sharedRealMoney ?? 0)
       } else {
-        // Si es un nuevo informe, reinicia los valores a cero.
-        setPerson1RealMoney(0)
-        setPerson2RealMoney(0)
-        setSharedRealMoney(0)
+        // Si es un nuevo informe, sin escribir (en el tour, a cero).
+        const initial = startAtZero ? 0 : null
+        setPerson1RealMoney(initial)
+        setPerson2RealMoney(initial)
+        setSharedRealMoney(initial)
       }
+      setIsRealMoneyChecked(false)
       setIsSubmitting(false) // Asegura que el estado de envío esté en falso al abrir.
     }
-  }, [isOpen, existingReport]) // Dependencias: se ejecuta cuando `isOpen` o `existingReport` cambian.
+  }, [isOpen, existingReport, month, year, startAtZero])
 
   // Cuenta compartida: el mes la usa si tiene alguna aportación. Entonces lo que se compara con el
   // dinero real de cada persona es su CUENTA (su balance menos su parte en la compartida), y la
@@ -142,78 +166,63 @@ export function MonthlyReportModal({
   const showPerson2 = shouldShowPerson2(singleMode, calculations.person2Income, calculations.person2Expenses)
   const effectivePerson2RealMoney = showPerson2 ? person2RealMoney : person2CalculatedBalance
 
+  // Cuentas que han cambiado desde el cierre (3.18.2). El dinero real viene relleno con el de entonces: si
+  // no se revisa, el ajuste nuevo anula lo que se apuntó después.
+  const closedUsesShared = closedCalculations.accounts.usesShared
+  const changedSinceClosing =
+    closedTransactions.length === 0
+      ? []
+      : accountsChangedSinceClosing([
+          {
+            name: person1Name,
+            before: closedUsesShared ? closedCalculations.accounts.person1Account : closedCalculations.person1Balance,
+            now: person1CalculatedBalance,
+          },
+          ...(showPerson2
+            ? [
+                {
+                  name: person2Name,
+                  before: closedUsesShared ? closedCalculations.accounts.person2Account : closedCalculations.person2Balance,
+                  now: person2CalculatedBalance,
+                },
+              ]
+            : []),
+          ...(usesShared || closedUsesShared
+            ? [{ name: "Compartida", before: closedCalculations.accounts.shared, now: calculations.accounts.shared }]
+            : []),
+        ])
+  const needsRealMoneyCheck = changedSinceClosing.length > 0
+
   // Ajustes calculados: diferencia entre el dinero real y el balance calculado.
   // Resta exacta: el operador nativo daría p.ej. 234.56999999999994 y ese valor acaba
   // persistido como `amount` de la transaccion de ajuste.
   const person1Adjustment = subtractMoney(person1RealMoney, person1CalculatedBalance)
   const person2Adjustment = subtractMoney(effectivePerson2RealMoney, person2CalculatedBalance)
   const sharedAdjustment = sharedExpected ? subtractMoney(sharedRealMoney, sharedExpected.shared) : 0
+  // Hasta que no está todo escrito, los ajustes no significan nada.
+  const isRealMoneyComplete =
+    person1Typed !== null && (!showPerson2 || person2Typed !== null) && (!usesShared || sharedTyped !== null)
   const hasAnyAdjustment =
-    !isZeroMoney(person1Adjustment) || !isZeroMoney(person2Adjustment) || !isZeroMoney(sharedAdjustment)
+    isRealMoneyComplete &&
+    (!isZeroMoney(person1Adjustment) || !isZeroMoney(person2Adjustment) || !isZeroMoney(sharedAdjustment))
+  const adjustments = [person1Adjustment, person2Adjustment, sharedAdjustment]
+  const largestAdjustment = Math.max(...adjustments.map(Math.abs))
+  const isLargeAdjustment =
+    hasAnyAdjustment &&
+    !startAtZero &&
+    isLargeAdjustmentOf(adjustments, calculations.totalIncome, calculations.totalExpenses)
 
-  /**
-   * @function createAdjustmentTransactions
-   * @description Función auxiliar para crear las transacciones de ajuste basadas en los cálculos.
-   *              Estas transacciones se añadirán al sistema para equilibrar los balances.
-   * @returns {Omit<Transaction, "id" | "createdAt">[]} Un array de transacciones de ajuste (sin ID ni fecha de creación).
-   */
-  const createAdjustmentTransactions = (): Omit<Transaction, "id" | "createdAt">[] => {
-    const adjustmentTransactionsArray: Omit<Transaction, "id" | "createdAt">[] = []
-    // Las transacciones de ajuste se fechan el último día del mes que se cierra.
-    const adjustmentDate = getLastDateOfMonth(month, year)
-
-    // Si el ajuste de la Persona 1 es significativo (mayor o igual a 0.01), crea una transacción de ajuste.
-    if (!isZeroMoney(person1Adjustment)) {
-      adjustmentTransactionsArray.push({
-        type: person1Adjustment > 0 ? "income" : "expense", // Si el ajuste es positivo, es un ingreso; si es negativo, un gasto.
-        category: person1Adjustment > 0 ? "income" : "variable", // Categoría según el tipo de ajuste.
-        name: `Ajuste ${person1Name} - Cierre ${formatMonthYear(month, year)}`, // Nombre descriptivo.
-        amount: Math.abs(person1Adjustment), // Cantidad absoluta del ajuste.
-        owner: "person1", // Atribuido a la Persona 1.
-        person1Percentage: 100, // 100% para Persona 1.
-        person2Percentage: 0, // 0% para Persona 2.
-        nonComputable: false, // Un ajuste de cierre siempre computa.
-        paid: true, // Apunte contable: nunca queda pendiente de pagar.
-        closingAdjustment: true,
-        date: adjustmentDate, // Fecha de la transacción de ajuste.
-      })
-    }
-
-    // Si el ajuste de la Persona 2 es significativo, crea una transacción de ajuste.
-    if (!isZeroMoney(person2Adjustment)) {
-      adjustmentTransactionsArray.push({
-        type: person2Adjustment > 0 ? "income" : "expense",
-        category: person2Adjustment > 0 ? "income" : "variable",
-        name: `Ajuste ${person2Name} - Cierre ${formatMonthYear(month, year)}`,
-        amount: Math.abs(person2Adjustment),
-        owner: "person2",
-        person1Percentage: 0,
-        person2Percentage: 100,
-        nonComputable: false, // Un ajuste de cierre siempre computa.
-        paid: true, // Apunte contable: nunca queda pendiente de pagar.
-        closingAdjustment: true,
-        date: adjustmentDate,
-      })
-    }
-
-    // Ajuste de la compartida: compartido a medias, así que cae en la cuenta compartida.
-    if (!isZeroMoney(sharedAdjustment)) {
-      adjustmentTransactionsArray.push({
-        type: sharedAdjustment > 0 ? "income" : "expense",
-        category: sharedAdjustment > 0 ? "income" : "variable",
-        name: `Ajuste Compartida - Cierre ${formatMonthYear(month, year)}`,
-        amount: Math.abs(sharedAdjustment),
-        owner: "both",
-        person1Percentage: 50,
-        person2Percentage: 50,
-        nonComputable: false, // Un ajuste de cierre siempre computa.
-        paid: true, // Apunte contable: nunca queda pendiente de pagar.
-        closingAdjustment: true,
-        date: adjustmentDate,
-      })
-    }
-    return adjustmentTransactionsArray
-  }
+  /** Apuntes que cuadran lo calculado con el dinero real (ver `lib/closing.ts`). */
+  const createAdjustmentTransactions = () =>
+    closingAdjustmentTransactions({
+      month,
+      year,
+      person1Name,
+      person2Name,
+      person1Adjustment,
+      person2Adjustment,
+      sharedAdjustment,
+    })
 
   /**
    * @function handleSubmitForm
@@ -263,8 +272,9 @@ export function MonthlyReportModal({
    * Se recalcula solo cuando las dependencias relacionadas con los ajustes cambian.
    */
   const previewAdjustmentTransactions = useMemo(() => {
-    return createAdjustmentTransactions()
+    return isRealMoneyComplete ? createAdjustmentTransactions() : []
   }, [
+    isRealMoneyComplete,
     person1RealMoney,
     effectivePerson2RealMoney,
     person1CalculatedBalance,
@@ -287,6 +297,12 @@ export function MonthlyReportModal({
           : `Cerrar mes de ${formatMonthYear(month, year)}`
       }
       size="lg" // Tamaño del modal.
+      hasUnsavedChanges={
+        !startAtZero &&
+        (person1Typed !== (existingReport?.person1RealMoney ?? null) ||
+          person2Typed !== (existingReport?.person2RealMoney ?? null) ||
+          sharedTyped !== (existingReport ? (existingReport.sharedRealMoney ?? 0) : null))
+      }
     >
       <form onSubmit={handleSubmitForm} className="p-6 space-y-6">
         {/* Mensaje de advertencia si ya existe un informe para este mes */}
@@ -306,15 +322,16 @@ export function MonthlyReportModal({
         )}
 
         {/* Cierres encadenados: el saldo de la compartida arrastra los ajustes de este cierre */}
-        {existingReport && usesShared && laterSharedReports.length > 0 && (
+        {usesShared && laterSharedReports.length > 0 && (
           <div className="bg-amber-50 border border-amber-100 rounded-2xl p-4">
             <div className="flex items-start gap-3">
               <AlertTriangle className="h-5 w-5 text-amber-600 mt-0.5" />
               <div>
                 <h3 className="font-medium text-amber-600">Hay cierres posteriores</h3>
                 <p className="text-sm text-amber-600 mt-1">
-                  El saldo de la compartida de los meses siguientes parte de este cierre. Si cambias el ajuste de la
-                  compartida, actualiza después, en orden, también{" "}
+                  El saldo de la compartida de los meses siguientes parte de este cierre. Si{" "}
+                  {existingReport ? "cambias el" : "sale algún"} ajuste de la compartida, actualiza después, en orden,
+                  también{" "}
                   {laterSharedReports.map((r) => formatMonthYear(r.month, r.year)).join(", ")}.
                 </p>
               </div>
@@ -397,6 +414,8 @@ export function MonthlyReportModal({
                 id="person1Money"
                 value={person1RealMoney}
                 onValueChange={setPerson1RealMoney}
+                emptyWhenZero={startsEmpty}
+                placeholder="0,00"
                 required
                 disabled={isSubmitting} // Deshabilita el input mientras se envía el formulario.
               />
@@ -409,6 +428,8 @@ export function MonthlyReportModal({
                   id="person2Money"
                   value={person2RealMoney}
                   onValueChange={setPerson2RealMoney}
+                  emptyWhenZero={startsEmpty}
+                  placeholder="0,00"
                   required
                   disabled={isSubmitting}
                 />
@@ -422,6 +443,8 @@ export function MonthlyReportModal({
                   id="sharedMoney"
                   value={sharedRealMoney}
                   onValueChange={setSharedRealMoney}
+                  emptyWhenZero={startsEmpty}
+                  placeholder="0,00"
                   required
                   disabled={isSubmitting}
                 />
@@ -429,6 +452,51 @@ export function MonthlyReportModal({
             )}
           </div>
         </div>
+
+        {/* El mes ha cambiado desde su cierre: hay que revisar el dinero real antes de guardar */}
+        {needsRealMoneyCheck && (
+          <div className="bg-amber-50 border border-amber-100 rounded-2xl p-4">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="h-5 w-5 text-amber-600 mt-0.5 shrink-0" />
+              <div className="space-y-2 text-sm text-amber-600">
+                <h3 className="font-medium text-base">El mes ha cambiado desde que lo cerraste</h3>
+                <ul className="space-y-1">
+                  {changedSinceClosing.map((account) => (
+                    <li key={account.name}>
+                      {account.name}: {account.change > 0 ? "+" : ""}
+                      {formatCurrency(account.change)}
+                    </li>
+                  ))}
+                </ul>
+                <p>
+                  Arriba está el dinero real de entonces. Si ese movimiento se hizo después del cierre, súmalo o réstalo;
+                  si ya estaba descontado, déjalo igual.
+                </p>
+                <label className="flex items-start gap-2 font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-4 w-4 shrink-0"
+                    checked={isRealMoneyChecked}
+                    onChange={(e) => setIsRealMoneyChecked(e.target.checked)}
+                    disabled={isSubmitting}
+                  />
+                  He revisado el dinero real
+                </label>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Ajuste muy grande: casi siempre es un importe mal escrito o algo sin apuntar */}
+        {isLargeAdjustment && !needsRealMoneyCheck && (
+          <div className="flex items-start gap-3 bg-amber-50 border border-amber-100 rounded-2xl p-4">
+            <AlertTriangle className="h-5 w-5 text-amber-600 mt-0.5 shrink-0" />
+            <p role="status" className="text-sm text-amber-600">
+              Hay un ajuste de {formatCurrency(largestAdjustment)}, mucho para lo que se ha movido este mes. Comprueba que el
+              dinero real está bien escrito y que no falta nada por apuntar.
+            </p>
+          </div>
+        )}
 
         {/* Sección de ajustes calculados y previsualización de transacciones de ajuste */}
         {/* Solo se muestra si hay ajustes significativos para alguna de las personas. */}
@@ -510,7 +578,7 @@ export function MonthlyReportModal({
           <Button type="button" variant="outline" onClick={onClose} disabled={isSubmitting}>
             Cancelar
           </Button>
-          <Button type="submit" disabled={isSubmitting}>
+          <Button type="submit" disabled={isSubmitting || (needsRealMoneyCheck && !isRealMoneyChecked)}>
             {isSubmitting ? (
               // Muestra un spinner y texto de "Cargando..." mientras se envía.
               <div className="flex items-center gap-2">

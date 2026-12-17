@@ -58,7 +58,7 @@ export function LocalStorageNotice() {
         <button
           type="button"
           onClick={dismiss}
-          className="text-amber-700 hover:text-amber-900 shrink-0"
+          className="text-amber-700 hover:text-amber-900 shrink-0 p-3.5 -m-3.5"
           aria-label="Cerrar el aviso"
         >
           <X className="h-4 w-4" />

@@ -12,9 +12,11 @@
 
 import type React from "react"
 
-import { createContext, useContext, useRef } from "react"
+import { createContext, useContext, useEffect, useRef, useState } from "react"
 import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { X } from "lucide-react" // Icono de cierre.
+import { Button } from "@/components/ui/button"
+import { registerModal } from "@/lib/modal-history" // El botón Atrás cierra la ventana.
 import { cn } from "@/lib/utils" // Utilidad para combinar clases de Tailwind CSS.
 
 /**
@@ -38,6 +40,11 @@ interface ModalProps {
   centerTitle?: boolean
   /** Si es `false`, el modal no se puede cerrar con Escape, clic en el fondo ni botón X (modal forzado). Por defecto `true`. */
   dismissible?: boolean
+  /**
+   * Hay algo escrito sin guardar (3.19.0): cerrar con Escape, el fondo o la X pregunta antes de
+   * descartarlo. El botón «Cancelar» de cada ventana sigue cerrando directamente.
+   */
+  hasUnsavedChanges?: boolean
 }
 
 /**
@@ -70,8 +77,12 @@ export const NonModalContext = createContext(false)
  * @param {ModalProps} props - Propiedades del componente.
  * @returns {JSX.Element} El componente modal.
  */
-export function Modal({ isOpen, onClose, title, children, size = "md", dismissible = true, centerTitle = false }: ModalProps) {
+export function Modal({ isOpen, onClose, title, children, size = "md", dismissible = true, centerTitle = false, hasUnsavedChanges = false }: ModalProps) {
   const contentRef = useRef<HTMLDivElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  // Pregunta abierta: ¿descartar lo escrito?
+  const [isAskingDiscard, setIsAskingDiscard] = useState(false)
+  const isAsking = isOpen && isAskingDiscard && hasUnsavedChanges
   const nonModal = useContext(NonModalContext)
 
   // Al abrir, el foco va al diálogo y no a su primer campo: en el móvil, enfocar un campo saca el
@@ -87,6 +98,26 @@ export function Modal({ isOpen, onClose, title, children, size = "md", dismissib
     const target = event.target as Element | null
     if (!dismissible || nonModal || target?.closest?.(KEEP_MODAL_SELECTOR)) event.preventDefault()
   }
+
+  // Con algo a medias, se pregunta; si ya se estaba preguntando (otro Escape), se vuelve a la ventana.
+  const requestClose = () => {
+    if (hasUnsavedChanges) setIsAskingDiscard((asking) => !asking)
+    else onClose()
+  }
+  useEffect(() => {
+    if (!isOpen) setIsAskingDiscard(false)
+  }, [isOpen])
+  // Botón Atrás del móvil (3.19.0). Con una ref: lo que hace al cerrar cambia en cada render.
+  const requestCloseRef = useRef(requestClose)
+  requestCloseRef.current = dismissible ? requestClose : () => undefined
+  useEffect(() => {
+    if (!isOpen || nonModal) return
+    return registerModal(() => requestCloseRef.current())
+  }, [isOpen, nonModal])
+  // Mientras se pregunta, lo de detrás no se puede tocar ni tabular.
+  useEffect(() => {
+    bodyRef.current?.toggleAttribute("inert", isAsking)
+  }, [isAsking])
 
   // Contenido del diálogo: igual en los dos modos.
   const content = (
@@ -113,7 +144,7 @@ export function Modal({ isOpen, onClose, title, children, size = "md", dismissib
         </DialogPrimitive.Title>
         {dismissible && (
           <DialogPrimitive.Close
-            className="p-2 hover:bg-muted rounded-full transition-colors"
+            className="p-3 -m-1 hover:bg-muted rounded-full transition-colors"
             aria-label="Cerrar" // Etiqueta para accesibilidad.
           >
             <X className="w-5 h-5" /> {/* Icono de cierre. */}
@@ -122,12 +153,28 @@ export function Modal({ isOpen, onClose, title, children, size = "md", dismissib
       </div>
       {/* Cuerpo del modal: donde se renderiza el `children`.
           Permite scroll interno si el contenido es demasiado largo. */}
-      <div className="overflow-y-auto max-h-[calc(90dvh-80px)]">{children}</div>
+      <div ref={bodyRef} className="overflow-y-auto max-h-[calc(90dvh-80px)]">{children}</div>
+      {isAsking && (
+        <div className="absolute inset-0 z-10 flex items-center justify-center bg-card/90 p-6">
+          <div role="alertdialog" aria-label="¿Descartar lo que has escrito?" className="max-w-sm space-y-4 text-center">
+            <p className="text-lg font-semibold text-foreground">¿Descartar lo que has escrito?</p>
+            <p className="text-sm text-muted-foreground">Aún no se ha guardado.</p>
+            <div className="flex flex-wrap justify-center gap-3">
+              <Button type="button" autoFocus onClick={() => setIsAskingDiscard(false)}>
+                Seguir editando
+              </Button>
+              <Button type="button" variant="outline" onClick={onClose}>
+                Descartar
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </DialogPrimitive.Content>
   )
 
   return (
-    <DialogPrimitive.Root open={isOpen} onOpenChange={(open) => !open && onClose()} modal={!nonModal}>
+    <DialogPrimitive.Root open={isOpen} onOpenChange={(open) => !open && requestClose()} modal={!nonModal}>
       <DialogPrimitive.Portal>
         {nonModal ? (
           // Radix no pinta su fondo en modo no modal: el mismo fondo, sin bloquear nada.

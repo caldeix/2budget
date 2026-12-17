@@ -10,6 +10,7 @@
  */
 
 import type { AppConfig, AppData, Goal, MonthlyReport, Transaction } from "@/types"
+import { fromCents, toCents } from "@/lib/money"
 
 /**
  * @interface AppDataDiff
@@ -165,4 +166,35 @@ export function mergeConfigChanges(server: AppConfig, prev: AppConfig, next: App
   }
   if (budgetsChanged) merged.budgetsByOwner = budgets
   return merged as unknown as AppConfig
+}
+
+/**
+ * @function mergeFieldChanges
+ * @description Mezcla de un informe (3.21.0) cuando la pareja lo cambió a la vez: lo del servidor, con
+ *              los campos que cambió este dispositivo (de `prev` a `next`) puestos encima.
+ */
+export function mergeFieldChanges<T extends object>(server: T, prev: T, next: T): T {
+  const merged = { ...server } as Record<string, unknown>
+  const before = { ...prev } as Record<string, unknown>
+  const after = { ...next } as Record<string, unknown>
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (isSameContent(before[key], after[key])) continue
+    if (after[key] === undefined) delete merged[key]
+    else merged[key] = after[key]
+  }
+  return merged as T
+}
+
+/**
+ * @function mergeGoalChanges
+ * @description Mezcla de una meta (3.21.0) cuando la pareja la cambió a la vez. El dinero se suma: lo que
+ *              añadió o quitó este dispositivo se aplica sobre lo que hay en el servidor (si los dos añaden
+ *              50 €, la meta sube 100 €). El nombre y el objetivo, como en los informes.
+ */
+export function mergeGoalChanges(server: Goal, prev: Goal, next: Goal): Goal {
+  const merged = mergeFieldChanges(server, prev, next)
+  const added = toCents(next.allocated) - toCents(prev.allocated)
+  merged.allocated = fromCents(Math.max(0, toCents(server.allocated) + added))
+  merged.lastFundedAt = server.lastFundedAt > next.lastFundedAt ? server.lastFundedAt : next.lastFundedAt
+  return merged
 }

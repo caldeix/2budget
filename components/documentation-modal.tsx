@@ -170,17 +170,21 @@ export function DocumentationModal({ isOpen, onClose, person1Name, person2Name, 
               <Subtitle>Editar y borrar</Subtitle>
               <ul className="list-disc list-inside space-y-1">
                 <li>En PC, con los botones del lápiz y la papelera a la derecha de cada transacción.</li>
+                <li>
+                  Al borrar sale un aviso con <strong>«Deshacer»</strong> durante unos segundos: la transacción vuelve tal
+                  como estaba.
+                </li>
                 <li>En el móvil, desliza la transacción hacia la izquierda para que aparezcan.</li>
                 <li>
                   Las transacciones de un <strong>mes pasado ya cerrado</strong> no se pueden editar, borrar ni marcar: el
                   mes es de solo lectura (ver Informes).
                 </li>
               </ul>
-              <Subtitle>Botones flotantes</Subtitle>
+              <Subtitle>Botones principales</Subtitle>
               <p>
-                Abajo a la izquierda: <strong className="text-secondary">+</strong> para añadir una transacción, copiar
-                gastos fijos e ingresos, modo claro u oscuro, Configuración y esta ayuda. En el móvil, todos menos el «+»
-                van dentro del botón <strong>⋮</strong>.
+                En la barra de abajo: añadir una transacción, copiar los gastos fijos e ingresos del mes anterior, modo
+                claro u oscuro, Configuración, Categorías y esta ayuda. En pantallas muy anchas están abajo a la izquierda y
+                enseñan su nombre al pasar el ratón.
               </p>
             </AccordionContent>
           </AccordionItem>
@@ -246,9 +250,9 @@ export function DocumentationModal({ isOpen, onClose, person1Name, person2Name, 
             <AccordionContent className="space-y-4 text-muted-foreground">
               <p>
                 El botón de copiar trae al mes que estás viendo los gastos fijos, los ingresos y las aportaciones a la
-                compartida del mes anterior (los ajustes de cierre no se copian), cada uno con su categoría. Se mira
-                por persona: si el mes ya tiene, por ejemplo, ingresos tuyos, los tuyos no se vuelven a copiar, pero
-                los de tu pareja sí.
+                compartida del mes anterior (los ajustes de cierre no se copian), cada uno con su categoría. Solo se
+                copia lo que falta: si el mes ya tiene, por ejemplo, la luz, esa no se vuelve a copiar, pero el resto
+                de gastos fijos sí. Se compara por nombre y por persona.
               </p>
               <ul className="list-disc list-inside space-y-1">
                 <li>
@@ -398,9 +402,6 @@ export function DocumentationModal({ isOpen, onClose, person1Name, person2Name, 
                   pasan a «Sin categoría». Los cambios se aplican al pulsar «Guardar categorías».
                 </li>
                 <li>
-                  En el ordenador, al pasar el ratón por los botones de abajo a la izquierda, cada uno muestra su nombre.
-                </li>
-                <li>
                   <strong>Exportar datos:</strong> descarga una copia en JSON, sin cifrar, con todas las transacciones,
                   informes y la configuración.
                 </li>
@@ -409,7 +410,8 @@ export function DocumentationModal({ isOpen, onClose, person1Name, person2Name, 
                   actuales (en la nube, los de los dos miembros), así que pide confirmación.
                 </li>
                 <li>
-                  <strong>Eliminar todos los datos:</strong> lo borra todo, tras pedir confirmación.
+                  <strong>Eliminar todos los datos:</strong> borra las transacciones, los informes y las metas, tras pedir
+                  confirmación. Los nombres, las categorías y los presupuestos se conservan.
                 </li>
               </ul>
               <p>El modo claro u oscuro se cambia con el botón del sol o la luna, y la app lo recuerda.</p>

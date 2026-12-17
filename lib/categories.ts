@@ -47,12 +47,8 @@ export function sortCategories(categories: Category[]): Category[] {
 
 /** Las categorías de la configuración (o las iniciales si aún no tiene), en orden alfabético. */
 export function categoriesOf(config: AppConfig): Category[] {
-  return sortCategories(config.categories ?? DEFAULT_CATEGORIES)
-}
-
-/** Las categorías que valen para un tipo de transacción. */
-export function categoriesForType(config: AppConfig, type: Transaction["type"]): Category[] {
-  return categoriesOf(config).filter((c) => c.kind === type)
+  // `isArray` y no `??`: una configuración dañada dejaba la app sin arrancar (3.19.0).
+  return sortCategories(Array.isArray(config.categories) ? config.categories : DEFAULT_CATEGORIES)
 }
 
 /** Nombre de la categoría de una transacción ("Sin categoría" si no tiene o se borró). */
@@ -84,26 +80,6 @@ export const normalizeName = (name: string) =>
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
     .trim()
-
-/**
- * @function lastCategoryForName
- * @description Categoría que se usó la última vez con ese nombre y tipo (la transacción más
- *              reciente por fecha que la tenga). Así, al escribir "Mercadona" se rellena sola.
- */
-export function lastCategoryForName(
-  transactions: Transaction[],
-  name: string,
-  type: Transaction["type"],
-): string | undefined {
-  const target = normalizeName(name)
-  if (!target) return undefined
-  let best: Transaction | undefined
-  for (const t of transactions) {
-    if (t.type !== type || !t.categoryId || isClosingAdjustment(t) || normalizeName(t.name) !== target) continue
-    if (!best || t.date > best.date || (t.date === best.date && t.createdAt > best.createdAt)) best = t
-  }
-  return best?.categoryId
-}
 
 /**
  * De qué cuenta sale el gasto: "shared" son los compartidos ("Ambos": a medias o con el reparto que

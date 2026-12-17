@@ -9,7 +9,7 @@
 import type { AppData, AppConfig, Goal, MonthlyReport, Transaction } from "@/types"
 import { DEFAULT_CATEGORIES } from "@/lib/categories" // Categorías iniciales.
 import { normalizePercentage, roundMoney } from "@/lib/money" // Normalización monetaria.
-import { createRoundingAdjustmentsForClosedReports } from "@/lib/utils" // Corrección de céntimos (v3).
+import { createRoundingAdjustmentsForClosedReports, getTodayDate } from "@/lib/utils" // Corrección de céntimos (v3) y fecha local.
 import { dedupeAppData } from "@/lib/dedupe" // Un informe por mes y una transacción por id.
 import { validateImportedData } from "@/lib/validate-data" // Comprobación de los archivos importados.
 import { cleanTag } from "@/lib/tags" // Etiquetas de evento.
@@ -19,6 +19,9 @@ import { cleanTag } from "@/lib/tags" // Etiquetas de evento.
  * @description Clave utilizada para almacenar los datos de la aplicación en localStorage.
  */
 export const STORAGE_KEY = "financial-manager-data"
+
+/** Donde se aparta lo guardado si no se puede leer, para que el siguiente guardado no lo pise (3.19.0). */
+const UNREADABLE_KEY = "2budget:unreadable-data"
 
 /**
  * Versión del esquema de datos persistido.
@@ -178,9 +181,10 @@ export function loadData(): AppData {
   // `localStorage` solo está disponible en el navegador.
   if (typeof window === "undefined") return defaultData
 
+  let stored: string | null = null
   try {
     // Intenta obtener los datos del localStorage usando la clave definida.
-    const stored = localStorage.getItem(STORAGE_KEY)
+    stored = localStorage.getItem(STORAGE_KEY)
     // Si no hay datos almacenados, devuelve los datos por defecto.
     if (!stored) return defaultData
 
@@ -219,8 +223,37 @@ export function loadData(): AppData {
   } catch (error) {
     // Si ocurre un error al cargar o parsear los datos (ej. JSON corrupto),
     // se registra el error y se devuelven los datos por defecto para evitar que la aplicación falle.
+    // Antes se aparta lo que había: el siguiente guardado lo sustituye, y quizá se pueda recuperar.
     console.error("Error loading data:", error)
+    if (stored) keepUnreadableData(stored)
     return defaultData
+  }
+}
+
+/** Aparta unos datos ilegibles. Si ya hay otros apartados y sin recoger, se quedan los primeros. */
+function keepUnreadableData(content: string): void {
+  try {
+    if (!localStorage.getItem(UNREADABLE_KEY)) localStorage.setItem(UNREADABLE_KEY, content)
+  } catch (error) {
+    console.error("Error keeping unreadable data:", error)
+  }
+}
+
+/** Los datos ilegibles apartados, o `null` si no hay (ver `UnreadableDataNotice`). */
+export function readUnreadableData(): string | null {
+  try {
+    return localStorage.getItem(UNREADABLE_KEY)
+  } catch {
+    return null
+  }
+}
+
+/** Borra los datos ilegibles apartados (ya descargados). */
+export function discardUnreadableData(): void {
+  try {
+    localStorage.removeItem(UNREADABLE_KEY)
+  } catch {
+    // Sin almacenamiento no había nada que borrar.
   }
 }
 
@@ -269,15 +302,20 @@ export function serializeAppData(data: AppData): string {
  * @returns {void}
  */
 export function downloadAppData(data: AppData, label?: string): void {
-  // Crea un Blob (objeto de datos inmutables) con el contenido JSON.
-  const blob = new Blob([serializeAppData(data)], { type: "application/json" })
+  downloadText(serializeAppData(data), label)
+}
+
+/** Descarga un texto como archivo JSON, con la fecha de hoy en el nombre. */
+export function downloadText(content: string, label?: string): void {
+  // Crea un Blob (objeto de datos inmutables) con el contenido.
+  const blob = new Blob([content], { type: "application/json" })
   // Crea una URL para el Blob.
   const url = URL.createObjectURL(blob)
   // Crea un elemento <a> temporal para simular un clic de descarga.
   const a = document.createElement("a")
   a.href = url
   // Define el nombre del archivo a descargar.
-  a.download = `financial-data-${label ? `${label}-` : ""}${new Date().toISOString().split("T")[0]}.json`
+  a.download = `financial-data-${label ? `${label}-` : ""}${getTodayDate()}.json`
   document.body.appendChild(a) // Añade el elemento al DOM.
   a.click() // Simula un clic para iniciar la descarga.
   document.body.removeChild(a) // Elimina el elemento temporal.

@@ -12,6 +12,7 @@ import type React from "react"
 import { useState } from "react"
 import type { Auth } from "firebase/auth"
 import { Button } from "@/components/ui/button"
+import { FormError } from "@/components/ui/form-error"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { getErrorMessage, resetPassword, signIn, signInWithGoogle, signUp } from "@/lib/cloud/auth"
@@ -165,7 +166,7 @@ export function AuthForm({ auth, startWithSignUp = false }: AuthFormProps) {
         </div>
       )}
 
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      <FormError message={error} />
       {info && <p className="text-sm text-green-600">{info}</p>}
 
       {mode === "reset" ? (

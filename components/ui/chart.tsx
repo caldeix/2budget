@@ -88,6 +88,20 @@ export function PieChart({ data, size = 200, className, legend = "list" }: PieCh
       // `largeArcFlag` determina si el arco debe ser mayor o menor de 180 grados.
       const largeArcFlag = percentage > 0.5 ? 1 : 0
 
+      // Un único segmento (el 100 %) es el círculo entero: un arco que acaba donde empieza no se dibuja
+      // (3.20.0). Se hace con dos medias vueltas.
+      if (percentage > 0.9999) {
+        const top = centerY - radius
+        const bottom = centerY + radius
+        return {
+          path: `M ${centerX} ${top} A ${radius} ${radius} 0 1 1 ${centerX} ${bottom} A ${radius} ${radius} 0 1 1 ${centerX} ${top} Z`,
+          color: item.color,
+          label: item.label,
+          value: item.value,
+          percentage: 100,
+        }
+      }
+
       /**
        * Construye la cadena de comandos de la ruta SVG (Path Data).
        * M: Mover a (centro del pastel)
@@ -123,7 +137,7 @@ export function PieChart({ data, size = 200, className, legend = "list" }: PieCh
   if (total === 0) {
     return (
       <div className={`flex items-center justify-center mx-auto ${className ?? ""}`} style={{ width: size, height: size }}>
-        <div className="text-gray-400 text-center">
+        <div className="text-muted-foreground text-center">
           <div className="w-16 h-16 border-4 border-gray-200 rounded-full mx-auto mb-2" />
           <p className="text-sm">Sin datos</p>
         </div>

@@ -5,6 +5,7 @@ import type { Transaction } from "@/types"
 import { Button } from "@/components/ui/button"
 import { Modal } from "@/components/ui/modal"
 import { AmountInput } from "@/components/ui/amount-input"
+import { describeCopy } from "@/hooks/use-copy-previous-month"
 import { formatCurrency } from "@/lib/utils"
 import { HIDDEN_AMOUNT } from "@/lib/privacy"
 
@@ -62,10 +63,7 @@ export function ConfirmCopyModal({
     t.type === "income" ? "Ingreso" : t.type === "contribution" ? "Aportación" : "Gasto fijo"
   const typeColor = (t: Transaction) =>
     t.type === "income" ? "text-green-600" : t.type === "contribution" ? "text-primary" : "text-red-600"
-  const what =
-    contributionCount > 0
-      ? `${expenseCount} gastos fijos, ${incomeCount} ingresos y ${contributionCount} aportaciones`
-      : `${expenseCount} gastos fijos y ${incomeCount} ingresos`
+  const what = describeCopy({ expenseCount, incomeCount, contributionCount })
 
   return (
     <Modal
@@ -113,9 +111,7 @@ export function ConfirmCopyModal({
               <Button variant="outline" onClick={() => setIsEditing(false)}>
                 Volver
               </Button>
-              <Button variant="destructive" onClick={() => onConfirm(amounts)}>
-                Copiar
-              </Button>
+              <Button onClick={() => onConfirm(amounts)}>Copiar</Button>
             </div>
           </>
         ) : (
@@ -123,7 +119,8 @@ export function ConfirmCopyModal({
             <p>
               ¿Estás seguro de que deseas copiar {what} del mes anterior a {monthName} {year}?
             </p>
-            <p className="text-sm text-muted-foreground">Esta acción no se puede deshacer.</p>
+            {/* Con nombres: si algo ya está en el mes con otro nombre, se ve antes de duplicarlo (3.18.2). */}
+            <p className="text-sm text-muted-foreground">{sorted.map((t) => t.name).join(", ")}.</p>
             <div className="flex flex-wrap justify-end gap-2 pt-4">
               <Button variant="outline" onClick={onClose}>
                 Cancelar
@@ -131,9 +128,7 @@ export function ConfirmCopyModal({
               <Button variant="secondary" onClick={() => setIsEditing(true)}>
                 Revisar importes
               </Button>
-              <Button variant="destructive" onClick={() => onConfirm(amounts)}>
-                Copiar
-              </Button>
+              <Button onClick={() => onConfirm(amounts)}>Copiar</Button>
             </div>
           </>
         )}

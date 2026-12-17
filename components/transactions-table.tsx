@@ -56,9 +56,6 @@ import { TransactionRowDesktop, TransactionRowMobile, type RowContext } from "@/
  * @property {number} selectedYear - El año actualmente seleccionado.
  * @property {(month: number) => void} onMonthChange - Función de callback para cambiar el mes.
  * @property {(year: number) => void} onYearChange - Función de callback para cambiar el año.
- * @property {number} transactionsToShowCount - Número de transacciones a mostrar actualmente (para carga infinita).
- * @property {() => void} onLoadMore - Función de callback para cargar más transacciones.
- * @property {boolean} hasMore - Indica si hay más transacciones disponibles para cargar.
  * @property {boolean} [singleMode] - Modo individual: oculta la columna de propietario.
  * @property {boolean} [locked] - Mes pasado ya cerrado con informe: solo lectura (sin acciones).
  * @property {Transaction[]} [allTransactions] - Todas las transacciones: con texto en el buscador se
@@ -79,9 +76,6 @@ interface TransactionsTableProps {
   selectedYear: number
   onMonthChange: (month: number) => void
   onYearChange: (year: number) => void
-  transactionsToShowCount: number
-  onLoadMore: () => void
-  hasMore: boolean
   singleMode?: boolean
   locked?: boolean
   allTransactions?: Transaction[]
@@ -92,6 +86,9 @@ interface TransactionsTableProps {
   tagFilter: string | null
   onTagFilterChange: (tag: string | null) => void
 }
+
+/** Transacciones que se enseñan de cada vez (carga infinita). */
+const PAGE_SIZE = 5
 
 /** Sin privacidad activada, nada se oculta. */
 const neverHidden = () => false
@@ -133,9 +130,6 @@ export function TransactionsTable({
   selectedYear,
   onMonthChange,
   onYearChange,
-  transactionsToShowCount, // Cuántas transacciones mostrar actualmente.
-  onLoadMore, // Función para cargar más.
-  hasMore, // Si hay más transacciones para cargar.
   singleMode = false,
   locked = false,
   allTransactions,
@@ -156,6 +150,9 @@ export function TransactionsTable({
   const desktopGridCols = singleMode
     ? "grid-cols-[1fr_2fr_1.2fr_1fr_0.8fr]"
     : "grid-cols-[1fr_2fr_1.2fr_1.5fr_1fr_0.8fr]"
+
+  // Cuántas transacciones se enseñan ahora (crece al llegar al final de la lista).
+  const [shownCount, setShownCount] = useState(PAGE_SIZE)
 
   // Estado para el término de búsqueda.
   const [searchTerm, setSearchTerm] = useState("")
@@ -290,35 +287,6 @@ export function TransactionsTable({
   const loadMoreRef = useRef<HTMLDivElement>(null)
 
   /**
-   * `useEffect` para implementar la carga infinita de transacciones usando `IntersectionObserver`.
-   * Detecta cuando el usuario se desplaza hasta el final de la lista visible.
-   */
-  useEffect(() => {
-    // Si no hay un elemento de referencia o no hay más transacciones, no hace nada.
-    if (!loadMoreRef.current || !hasMore) return
-
-    // Crea un nuevo IntersectionObserver.
-    const observer = new IntersectionObserver(
-      (entries) => {
-        // Si el elemento de carga es visible (intersecting), llama a `onLoadMore`.
-        if (entries[0].isIntersecting) {
-          onLoadMore()
-        }
-      },
-      { threshold: 0.1 }, // El callback se activa cuando el 10% del elemento es visible.
-    )
-
-    observer.observe(loadMoreRef.current) // Empieza a observar el elemento.
-
-    // Función de limpieza: desconecta el observador al desmontar el componente.
-    return () => {
-      if (loadMoreRef.current) {
-        observer.unobserve(loadMoreRef.current)
-      }
-    }
-  }, [hasMore, onLoadMore]) // Dependencias: se ejecuta cuando `hasMore` o `onLoadMore` cambian.
-
-  /**
    * `useMemo` que filtra las transacciones por búsqueda, tipo y categoría (SIN paginar).
    * Es la base tanto de la lista como de las tarjetas de resumen "Filtradas".
    */
@@ -414,8 +382,34 @@ export function TransactionsTable({
     })
 
     // Limita al número de transacciones a mostrar actualmente (clave para la carga infinita).
-    return sorted.slice(0, transactionsToShowCount)
-  }, [filteredTransactions, sortField, sortDirection, transactionsToShowCount, isAmountHidden]) // Dependencias.
+    return sorted.slice(0, shownCount)
+  }, [filteredTransactions, sortField, sortDirection, shownCount, isAmountHidden]) // Dependencias.
+
+  // Si quedan resultados por enseñar: de lo FILTRADO, no del mes (3.18.2; antes, al buscar en todos los
+  // meses, la lista se paraba en los primeros o se quedaba en «Cargando»).
+  const hasMore = shownCount < filteredTransactions.length
+
+  // Otro mes u otros filtros: la lista vuelve a empezar por arriba.
+  useEffect(() => {
+    setShownCount(PAGE_SIZE)
+  }, [selectedMonth, selectedYear, searchTerm, filterType, filterCategory, filterPaid, tagFilter, advancedFilters])
+
+  /**
+   * Carga infinita con `IntersectionObserver`: al llegar al final de la lista, enseña más. Se vuelve a
+   * observar tras cada carga (`shownCount`), porque si el final sigue a la vista no hay otro aviso.
+   */
+  useEffect(() => {
+    const target = loadMoreRef.current
+    if (!target || !hasMore) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting) setShownCount((count) => count + PAGE_SIZE)
+      },
+      { threshold: 0.1 }, // Se activa cuando el 10% del elemento es visible.
+    )
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [hasMore, shownCount])
 
   /**
    * @function handleSort
@@ -577,11 +571,11 @@ export function TransactionsTable({
 
         {/* Título y, debajo, los filtros: la búsqueda en una línea y los tres selectores en la siguiente. */}
         <div className="flex flex-col gap-4 mt-4">
-          {/* Título con el contador en la misma línea: las que se ven de las que hay en el mes */}
+          {/* Título con el contador en la misma línea: las que se ven de las que hay (con los filtros puestos) */}
           <h2 className="text-xl font-semibold text-foreground">
             Transacciones{" "}
             <span className="text-sm font-normal text-muted-foreground">
-              {filteredAndSortedTransactions.length}/{searchBase.length}
+              {filteredAndSortedTransactions.length}/{filteredTransactions.length}
               {isSearchingAll && " · todos los meses"}
             </span>
           </h2>
@@ -592,6 +586,7 @@ export function TransactionsTable({
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder="Buscar transacciones..."
+                aria-label="Buscar transacciones por nombre"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="pl-10 w-full bg-input text-foreground border-border"
@@ -604,7 +599,7 @@ export function TransactionsTable({
                 <span className="text-muted-foreground">Evento:</span>
                 <span className="inline-flex items-center gap-1 rounded-full bg-secondary/15 px-3 py-1 font-medium text-secondary">
                   {tagFilter}
-                  <button type="button" onClick={() => onTagFilterChange(null)} aria-label="Quitar el filtro del evento" className="ml-1 hover:opacity-70">
+                  <button type="button" onClick={() => onTagFilterChange(null)} aria-label="Quitar el filtro del evento" className="-my-3 -mr-3 p-3 hover:opacity-70">
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </span>
@@ -617,6 +612,7 @@ export function TransactionsTable({
               <select
                 value={filterType}
                 onChange={(e) => setFilterType(e.target.value as any)}
+                aria-label="Filtrar por tipo"
                 className="w-full px-3 py-2 border border-input rounded-md focus:outline-none focus:ring-2 focus:ring-primary bg-input text-foreground"
               >
                 <option value="all">Todos los tipos</option>
@@ -630,6 +626,7 @@ export function TransactionsTable({
               <select
                 value={filterCategory}
                 onChange={(e) => setFilterCategory(e.target.value as any)}
+                aria-label="Filtrar por categoría"
                 className="w-full px-3 py-2 border border-input rounded-md focus:outline-none focus:ring-2 focus:ring-primary bg-input text-foreground"
               >
                 <option value="all">Todas las categorías</option>
@@ -660,7 +657,7 @@ export function TransactionsTable({
                 type="button"
                 onClick={() => setIsMoreFiltersOpen((open) => !open)}
                 aria-expanded={isMoreFiltersOpen}
-                className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline"
+                className="inline-flex items-center gap-2 -my-3 py-3 text-sm font-medium text-primary hover:underline"
               >
                 <SlidersHorizontal className="h-4 w-4" />
                 {isMoreFiltersOpen ? "Menos filtros" : "Más filtros"}
@@ -670,7 +667,7 @@ export function TransactionsTable({
                 <button
                   type="button"
                   onClick={() => setAdvancedFilters(EMPTY_ADVANCED_FILTERS)}
-                  className="text-sm text-muted-foreground hover:text-foreground"
+                  className="-my-3 py-3 text-sm text-muted-foreground hover:text-foreground"
                 >
                   Quitar fechas e importes
                 </button>
@@ -847,8 +844,9 @@ export function TransactionsTable({
               </button>
             </div>
 
-            {/* Lista de Transacciones (renderiza filas para escritorio y móvil) */}
-            <div className="divide-y divide-border">
+            {/* Lista de Transacciones (renderiza filas para escritorio y móvil). Es una lista para el lector
+                de pantalla (3.22.1): anuncia cuántas hay y salta de una a otra; la fila oculta no cuenta. */}
+            <div className="divide-y divide-border" role="list" aria-label="Transacciones">
               {filteredAndSortedTransactions.map((transaction, index) => (
                 <React.Fragment key={transaction.id}>
                   <TransactionRowDesktop transaction={transaction} index={index} ctx={rowContext} />
@@ -866,7 +864,7 @@ export function TransactionsTable({
               ))}
               {/* Mensaje de carga para el scroll infinito */}
               {hasMore && (
-                <div ref={loadMoreRef} className="py-4 text-center text-muted-foreground">
+                <div ref={loadMoreRef} role="listitem" className="py-4 text-center text-muted-foreground">
                   Cargando más transacciones...
                 </div>
               )}

@@ -9,7 +9,7 @@
 [![Autor: caldeix](https://img.shields.io/badge/autor-caldeix-181717?logo=github&logoColor=white)](https://github.com/caldeix)
 [![© 2026 Caldeix](https://img.shields.io/badge/%C2%A9_2026-Caldeix-D4AF37)](LICENSE)
 
-![Version](https://img.shields.io/badge/Version-3.18.1-gold.svg)
+![Version](https://img.shields.io/badge/Version-3.22.1-gold.svg)
 ![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=next.js&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
@@ -55,7 +55,109 @@ Sin servidor propio: la web es estática (GitHub Pages) y los datos se guardan e
 
 ---
 
+## Arrancar el proyecto
+
+Hace falta **Node.js 22** (el mismo que usa el despliegue).
+
+```bash
+npm ci          # instala las dependencias tal como están en package-lock.json
+npm run dev     # http://localhost:3000
+```
+
+**Configuración.** Copia `.env.example` como `.env.local` y rellena los valores de la app web de Firebase.
+Sin ellos, la app arranca **en modo local**: sin cuenta, con los datos solo en el navegador. Para probar
+cambios sin tocar datos reales, deja las variables vacías o usa «Probar el emulador (datos de ejemplo)» en
+la pantalla de inicio de sesión, que trabaja en memoria y no guarda nada.
+
+**Compilar.** `npm run build` genera la web estática en `out/` y, después, `scripts/csp-hashes.mjs` pone en
+la política de contenido (CSP) el hash de cada script en línea. No compiles con `npm run dev` en marcha:
+los dos usan la carpeta `.next`. Los tipos se revisan con `npx tsc --noEmit`.
+
+**Publicar.**
+- Cada push a la rama `production` despliega en GitHub Pages (`.github/workflows/deploy.yml`). La
+  configuración de Firebase va en los secrets del repositorio.
+- Las reglas de Firestore (`firestore.rules`) **no** se despliegan solas: se publican a mano, después de
+  que la versión de la app que las necesita ya esté en producción.
+
+**Dónde está cada cosa.**
+- `app/`: la página.
+- `components/`: ventanas y tarjetas.
+- `hooks/`: estado y flujos, por ejemplo los datos y el cierre de mes.
+- `lib/`: cálculos sin pantalla (dinero, cierres, presupuestos, metas…).
+- `lib/cloud/`: Firebase, cifrado y sincronización.
+- `firestore.rules`: quién puede leer y escribir cada cosa en la nube.
+
+---
+
 ## Changelog
+
+### v3.22.1 — Orden y limpieza
+
+- **Lector de pantalla** — El contenido va en `<main>`, la lista de transacciones se anuncia como lista y la sugerencia de nombre elegida con las flechas se lee en voz alta
+- **Reducir movimiento** — Con esa opción del sistema activada, la app no anima nada
+- **Orden por dentro** — El cierre de mes deja la página y la ventana: el flujo va en `hooks/use-month-closing.ts` y los cálculos en `lib/closing.ts`. Se comporta igual que antes
+- Fuera tres funciones que no usaba nadie, y los tipos de React son los de la versión que usa la app (18)
+- El README explica cómo arrancar, compilar y publicar el proyecto
+- SemVer: 3.22.0 → 3.22.1 (PATCH)
+
+### v3.22.0 — Hogar e invitaciones bajo control
+
+- **Invitaciones a la vista** — En Cuenta › Tu hogar se ven los códigos de invitación sin usar, con su caducidad, y se pueden anular: un código enviado por error deja de servir
+- **Quitar a la pareja del hogar** — Un miembro puede sacar al otro (pensado para una ruptura): deja de ver los datos desde ese momento y se borran sus copias de la clave. Quien ha salido puede soltar el hogar desde su cuenta
+- **Salir siendo el último** — Exige conexión, y la clave se borra en el último paso junto con el hogar: si algo falla a medias, el hogar sigue abriéndose y se puede repetir
+- **Reglas más estrictas** — La versión mínima, los emails y las claves tienen tipo y tamaño limitados (antes un miembro podía bloquear la app a la otra persona)
+- **Seguridad del navegador** — La CSP solo deja ejecutar los scripts en línea propios de la app (por su hash), la app no se enseña dentro de otra web y, al cerrar sesión, se borran los restos de la sesión
+- El despliegue da a cada trabajo solo los permisos que necesita
+- Las invitaciones, quitar a la pareja y los límites nuevos necesitan publicar las reglas de Firestore de esta versión, después de que la app esté en producción
+- SemVer: 3.21.0 → 3.22.0 (MINOR)
+
+### v3.21.0 — Sincronización sin pisarse
+
+- **Metas y cierres a la vez** — Si las dos personas cambian la misma meta o el mismo cierre a la vez, se juntan los dos cambios en vez de quedarse solo el último: si cada una añade dinero a una meta, se suman. Necesita las reglas nuevas de Firestore; hasta publicarlas, todo funciona como antes. Las apps anteriores a esta versión piden actualizar
+- **Copiar el mes desde dos móviles** — Si las dos personas copian a la vez, o una lo hace sin conexión, los fijos ya no salen dos veces
+- **Cambios sin conexión** — Editar un movimiento de un mes que la pareja cierra y archiva entre tanto ya no pierde la edición, y un cambio de configuración hecho sin red ya no se pierde si se cierra la app antes de subirlo (se guarda cifrado en el dispositivo y se aplica al volver)
+- **Código de recuperación** — Al crear el hogar, el código sale en cuanto el hogar existe, aunque luego falle la subida de los datos
+- Al quitar dinero de una meta con el mes en negativo, se explica por qué la cifra no baja
+- SemVer: 3.20.0 → 3.21.0 (MINOR)
+
+### v3.20.0 — Más cómoda en el móvil y más legible
+
+- **Botones abajo, en una barra** — En móvil, tableta y portátil, añadir, copiar, tema, ajustes, categorías y ayuda van en una barra fija abajo, con su nombre debajo: ya no tapan cifras ni botones y no hay que abrir el menú ⋮. En pantallas muy anchas siguen flotando a la izquierda
+- **Saltar el tour** — El tour de bienvenida tiene «Saltar»; se puede repetir desde la Ayuda
+- **Más legible** — Más contraste en los importes en verde y rojo, los textos grises, los gastos no computables, las etiquetas de evento, el aviso del emulador y los botones de borrar
+- **Lista en el móvil** — Un nombre largo se parte en varias líneas y el reparto va en su propia línea: ya no se pisan ni ensanchan la pantalla
+- **Gráficos** — El circular se ve aunque haya una sola categoría, y la línea del ahorro usa la misma escala que las barras (con ahorro negativo, el eje baja del 0)
+- **Lectores de pantalla** — Los errores de los formularios se leen en cuanto aparecen, y el buscador y los filtros tienen nombre
+- Zonas de pulsar más grandes en el móvil (puntos del carrusel, cerrar avisos y ventanas, quitar filtros)
+- La app abre antes: las ventanas que no hacen falta al entrar se descargan después, cuando ya se ve la página
+- SemVer: 3.19.0 → 3.20.0 (MINOR)
+
+### v3.19.0 — Nada se pierde por descuido
+
+- **Deshacer un borrado** — Al borrar un movimiento, el aviso lleva «Deshacer» durante unos segundos y lo deja tal como estaba
+- **No perder lo escrito** — Cerrar con Escape, el fondo o la X una ventana con algo escrito pregunta antes de descartarlo
+- **Botón Atrás del móvil** — Cierra la ventana abierta en vez de salir de la app
+- **Cierre de mes más seguro** — El dinero real empieza vacío y hay que escribirlo, se avisa si un ajuste es muy grande para lo movido en el mes y un mensaje confirma que se ha guardado. Lo que se está escribiendo ya no se borra si llegan cambios de la pareja
+- **Importar sin sustos** — Un archivo con huecos (categorías, fechas que no existen, transacciones sin nombre) se rechaza entero antes de sustituir nada, e importar ya no cambia lo que la pareja tiene oculto
+- **Datos dañados** — Si lo guardado en el navegador no se puede leer, se aparta y se puede descargar, en vez de perderse con el siguiente guardado
+- Si cambia el mes con la app abierta, al volver a ella se ve el mes nuevo
+- El aviso de «Eliminar todos los datos» dice lo que se borra y lo que se conserva, el CSV anual no deja pasar fórmulas, y la copia del mes usa plurales correctos y un botón normal
+- SemVer: 3.18.2 → 3.19.0 (MINOR)
+
+### v3.18.2 — Datos y cierres que cuadran
+
+- Al editar un gasto con etiqueta, la etiqueta ya no se borra
+- Los importes admiten el punto de miles: «1.234,56» ya no se guarda como 1,23 €, también en los filtros. Si se pega algo que no se entiende, se avisa
+- Buscar en todos los meses o por evento enseña todos los resultados, y el contador es el de lo encontrado
+- El selector de mes se abre en el mes que se está viendo
+- El recordatorio propone cerrar primero el mes más antiguo, y al cerrar un mes anterior a otro ya cerrado se avisa de lo que hay que actualizar
+- Un gasto pendiente ya no se puede pasar a un mes cerrado, donde se descontaba dos veces: va al primero que siga abierto
+- Lo decidido con los pendientes se aplica al generar el informe: si se cancela, no cambia nada
+- Al actualizar un cierre, si el mes ha cambiado desde entonces, se avisa y se pide revisar el dinero real
+- Copiar el mes anterior trae los fijos e ingresos que falten aunque ya haya alguno, y enseña cuáles
+- Cerrar sesión con cambios sin subir avisa antes de perderlos, y la nube de la cabecera pasa a ámbar mientras queden
+- Quien vuelve a un hogar ocupa el puesto libre: ya no puede haber dos Personas 2. Necesita publicar `firestore.rules`
+- SemVer: 3.18.1 → 3.18.2 (PATCH)
 
 ### v3.18.1 — Librerías al día
 

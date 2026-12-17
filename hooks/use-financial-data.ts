@@ -12,7 +12,7 @@
 "use client"
 
 import { useState, useEffect, useCallback, useRef } from "react"
-import type { Firestore } from "firebase/firestore"
+import { waitForPendingWrites, type Firestore } from "firebase/firestore"
 import type { AppData, Transaction, MonthlyReport, AppConfig, TransactionFormData, Goal, GoalOwner } from "@/types"
 import { LOCAL_SAVE_ERROR, STORAGE_KEY, loadData, saveData } from "@/lib/storage" // Funciones para interactuar con localStorage.
 import { ensureMinAppVersion, subscribeHousehold, writeChanges, type HouseholdInfo } from "@/lib/cloud/repository" // Sincronización con Firestore.
@@ -24,6 +24,9 @@ import { isClosingAdjustment } from "@/lib/aggregations" // Ajustes de cierre de
 import { adjustmentIdFor, reportIdFor } from "@/lib/dedupe" // Ids fijos por mes del informe y sus ajustes.
 import { normalizeName } from "@/lib/categories" // Nombres comparables (sin tildes ni mayúsculas).
 import { setDataSnapshot } from "@/lib/error-log" // Copia de los datos para la pantalla de error.
+
+/** Lo que tarda en avisarse de que un cambio sigue sin subirse (lo normal es que suba antes). */
+const UNSYNCED_NOTICE_MS = 2000
 
 /** Indica si la transacción es del mes y año dados. */
 function isInMonth(t: Transaction, month: number, year: number): boolean {
@@ -56,9 +59,11 @@ export interface CloudTarget {
  * @returns {object} Un objeto que contiene el estado de los datos y funciones para modificarlos.
  * @property {AppData} data - El objeto `AppData` actual que contiene transacciones, informes y configuración.
  * @property {boolean} isLoading - Indica si los datos aún se están cargando (inicialmente `true`).
- * @property {(transaction: TransactionFormData) => void} addTransaction - Añade una nueva transacción.
+ * @property {(transaction: TransactionFormData, id?: string) => void} addTransaction - Añade una nueva transacción
+ *           (con `id`, ese identificador; si ya existe, no hace nada).
  * @property {(id: string, updates: Partial<Transaction>) => void} updateTransaction - Actualiza una transacción existente.
  * @property {(id: string) => void} deleteTransaction - Elimina una transacción por su ID.
+ * @property {(transaction: Transaction) => void} restoreTransaction - Deshace el borrado de una transacción.
  * @property {(config: AppConfig) => void} updateConfig - Actualiza la configuración de la aplicación.
  * @property {(reportBaseData: Omit<MonthlyReport, "id" | "createdAt" | "transactions" | "totalIncome" | "totalExpenses" | "person1Income" | "person2Income" | "person1Expenses" | "person2Expenses">, adjustmentsToCreate: Omit<Transaction, "id" | "createdAt">[], existingReportId?: string) => void} createOrUpdateReport - Crea un nuevo informe mensual o actualiza uno existente, incluyendo la creación de transacciones de ajuste.
  * @property {(month: number, year: number) => Transaction[]} getTransactionsForMonth - Obtiene todas las transacciones para un mes y año específicos.
@@ -66,6 +71,7 @@ export interface CloudTarget {
  * @property {(newData: AppData) => void} replaceAllData - Reemplaza todos los datos de la aplicación (útil para importar o cargar datos de prueba).
  * @property {HouseholdInfo | null} householdInfo - Miembros del hogar en la nube (`null` en local).
  * @property {string | null} syncError - Último error de sincronización con la nube.
+ * @property {boolean} hasUnsyncedChanges - Hay cambios guardados aquí que aún no se han subido a la nube.
  *
  * @param {CloudTarget | null} cloud - Hogar en la nube (o `null` para guardar en local).
  * @param {AppData | null} demoData - Datos ficticios del tour de bienvenida. Mientras se pasan, la
@@ -117,6 +123,22 @@ export function useFinancialData(
   const pendingWritesRef = useRef(0)
   const stashedSnapshotRef = useRef<{ data: AppData; info: HouseholdInfo } | null>(null)
 
+  // Cambios sin subir (3.18.2): se espera a Firestore tras cada escritura y al abrir el hogar (puede
+  // quedar algo de otra vez). Solo se enseña si tarda, para que el icono no parpadee en cada cambio.
+  const [hasUnsyncedChanges, setHasUnsyncedChanges] = useState(false)
+  const syncCheckRef = useRef(0)
+  const checkSynced = useCallback((firestore: CloudTarget["db"]) => {
+    const check = ++syncCheckRef.current
+    const isLatest = () => check === syncCheckRef.current
+    const timer = setTimeout(() => isLatest() && setHasUnsyncedChanges(true), UNSYNCED_NOTICE_MS)
+    waitForPendingWrites(firestore)
+      .catch(() => undefined) // Cambió la sesión: ya no hay nada que esperar.
+      .then(() => {
+        clearTimeout(timer)
+        if (isLatest()) setHasUnsyncedChanges(false)
+      })
+  }, [])
+
   // Origen pedido ("local" o el id del hogar) y origen cuyos datos ya están en `data`.
   // Se compara en el mismo render: al cambiar de origen, `isLoading` es `true` desde el primer
   // render, sin esperar a un efecto (así nadie trabaja con los datos del origen anterior).
@@ -132,6 +154,8 @@ export function useFinancialData(
     setSyncError(null)
     setLoadError(null)
     loadErrorRef.current = null
+    syncCheckRef.current += 1
+    setHasUnsyncedChanges(false)
 
     // Error de este hogar: bloquea si aún no hay datos suyos; si ya los hay, se avisa sin bloquear.
     const reportError = (message: string) => {
@@ -178,6 +202,7 @@ export function useFinancialData(
     targetRef.current = { db, householdId, dek }
     pendingWritesRef.current = 0
     stashedSnapshotRef.current = null
+    checkSynced(db)
     return subscribeHousehold(
       db,
       householdId,
@@ -204,7 +229,7 @@ export function useFinancialData(
         setLoadedSource(householdId)
       },
     )
-  }, [db, householdId, dek, emulatorData])
+  }, [db, householdId, dek, emulatorData, checkSynced])
 
   // Versión mínima del hogar (3.1.0): si está por debajo de la que necesitan los datos actuales, la
   // sube (una vez por hogar). Una app que se ha quedado atrás no la toca: se bloquea en la página.
@@ -253,6 +278,7 @@ export function useFinancialData(
       .then(async () => {
         const result = await writeChanges(target.db, target.householdId, target.dek, prev, next)
         changed = result.changed
+        if (targetRef.current === target) checkSynced(target.db)
         const { acknowledged } = result
         acknowledged.catch((error) => {
           console.error("Error saving to the cloud:", error)
@@ -286,12 +312,14 @@ export function useFinancialData(
    *              Utiliza `useCallback` para memorizar la función y evitar recrearla en cada render.
    * @param {TransactionFormData} transaction - Los datos de la nueva transacción desde el formulario.
    */
-  const addTransaction = useCallback((transaction: TransactionFormData) => {
+  const addTransaction = useCallback((transaction: TransactionFormData, id?: string) => {
     commit((prevData) => {
+      // Un identificador fijo (copias del mes, 3.21.0) que ya está: la transacción ya existe.
+      if (id !== undefined && prevData.transactions.some((t) => t.id === id)) return prevData
       // Crea un nuevo objeto de transacción con un ID y fecha de creación.
       const newTransaction: Transaction = {
         ...transaction,
-        id: generateId(), // Genera un ID único.
+        id: id ?? generateId(), // Genera un ID único.
         amount: roundMoney(transaction.amount), // Ningún importe entra con más de 2 decimales.
         createdAt: new Date().toISOString(), // Fecha de creación en formato ISO.
         nonComputable: transaction.nonComputable || false, // Asegura que siempre tenga un valor booleano
@@ -388,6 +416,20 @@ export function useFinancialData(
       }
       return newData
     })
+  }, [commit])
+
+  /**
+   * @function restoreTransaction
+   * @description Deshace un borrado (3.19.0): vuelve a poner la transacción tal como estaba, con su mismo
+   *              id. Si ya está (p. ej. se ha pulsado dos veces), no hace nada.
+   * @param {Transaction} transaction - La transacción borrada.
+   */
+  const restoreTransaction = useCallback((transaction: Transaction) => {
+    commit((prevData) =>
+      prevData.transactions.some((t) => t.id === transaction.id)
+        ? prevData
+        : { ...prevData, transactions: [transaction, ...prevData.transactions] },
+    )
   }, [commit])
 
   /**
@@ -677,6 +719,7 @@ export function useFinancialData(
     applyCategoryToName,
     setTransactionsPaid,
     deleteTransaction,
+    restoreTransaction,
     updateConfig,
     createOrUpdateReport,
     deleteReport,
@@ -689,6 +732,7 @@ export function useFinancialData(
     moveToGoal,
     householdInfo,
     syncError,
+    hasUnsyncedChanges,
     loadError,
   }
 }

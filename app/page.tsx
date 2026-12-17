@@ -7,6 +7,7 @@ import { useCloudSession } from "@/hooks/use-cloud-session"
 import { useVault } from "@/hooks/use-vault"
 import { useCalculations } from "@/hooks/use-calculations"
 import { useCopyPreviousMonth } from "@/hooks/use-copy-previous-month"
+import { useMonthClosing } from "@/hooks/use-month-closing"
 import { getCurrentMonth, getCurrentYear, formatMonthYear, calculateCumulativeBalances, getPreviousMonthYear, getMonthName, formatCurrency } from "@/lib/utils"
 import {
   downloadAppData,
@@ -22,17 +23,13 @@ import {
 import { countPerson2OpenTransactions } from "@/lib/single-mode"
 import { isClosingAdjustment, isPayable } from "@/lib/aggregations"
 import { isHiddenFromViewer, partnerOf, type Person } from "@/lib/privacy"
-import { laterSharedClosings } from "@/lib/shared-account"
-import { addMoney, isZeroMoney, subtractMoney } from "@/lib/money"
+import { addMoney } from "@/lib/money"
 import { categoriesOf, categoryNameOf, normalizeName } from "@/lib/categories"
 import { CategorySpreadModal } from "@/components/category-spread-modal"
 import { evolutionViewsFor, lastMonths, monthlyEvolution, type EvolutionView } from "@/lib/evolution"
 import { EvolutionCard } from "@/components/evolution-card"
-import { EvolutionModal } from "@/components/evolution-modal"
 import { GoalsModal, goalTabsFor } from "@/components/goals-modal"
 import { BudgetsCard, BudgetsModal } from "@/components/budgets"
-import { AnnualSummaryModal } from "@/components/annual-summary-modal"
-import { CategoriesModal } from "@/components/categories-modal"
 import { EventsCard, EventsModal } from "@/components/events"
 import { tagEvents, tagsInUse } from "@/lib/tags"
 import {
@@ -51,14 +48,23 @@ import { summarizeGoals } from "@/lib/goals"
 import { SummaryCards } from "@/components/summary-cards"
 import { TransactionsTable } from "@/components/transactions-table"
 import { TransactionForm } from "@/components/transaction-form"
-import { MonthlyReportModal as MonthlyReportModalComponent } from "@/components/monthly-report-modal"
-import { ReportDetailModal } from "@/components/report-detail-modal"
+import {
+  AccountModal,
+  AnnualSummaryModal,
+  AppTour,
+  CategoriesModal,
+  DocumentationModal,
+  EvolutionModal,
+  MonthlyReportModal,
+  preloadWindows,
+  ReportDetailModal,
+  SettingsModal,
+} from "@/components/lazy-windows"
 import { ReportButton, ReportsListModal, sortReportsDesc } from "@/components/reports-list-modal"
-import { SettingsModal } from "@/components/settings-modal"
 import { FloatingActions } from "@/components/floating-actions"
 import { CumulativeBalanceCard } from "@/components/cumulative-balance-card"
-import { DocumentationModal } from "@/components/documentation-modal"
 import { UpdateNotice, UpdateRequired } from "@/components/update-notice"
+import { UnreadableDataNotice } from "@/components/unreadable-data-notice"
 import { LocalStorageNotice } from "@/components/local-storage-notice"
 import { IosInstallNotice } from "@/components/ios-install-notice"
 import { ClosingReminder } from "@/components/closing-reminder"
@@ -70,8 +76,6 @@ import { APP_VERSION, isOlderVersion } from "@/lib/app-version"
 import { ConfirmCopyModal } from "@/components/confirm-copy-modal"
 import { PaidReconciliationModal } from "@/components/paid-reconciliation-modal"
 import { PendingAtCloseModal } from "@/components/pending-at-close-modal"
-import { pendingAtClose, planPending, type PendingDecision } from "@/lib/closing-pending"
-import { AccountModal } from "@/components/account-modal"
 import { CloudStatus } from "@/components/cloud-status"
 import { VaultUnlock } from "@/components/vault-unlock"
 import { AuthScreen } from "@/components/auth-screen"
@@ -79,7 +83,7 @@ import { RecoveryCodeDialog } from "@/components/recovery-code-dialog"
 import { MasterCheckDialog } from "@/components/master-check-dialog"
 import { isMasterCheckDue } from "@/lib/cloud/master-check"
 import { recordMasterCheck, recordTourCompleted } from "@/lib/cloud/repository"
-import { AppTour, type TourStep, type TourWindow } from "@/components/app-tour"
+import type { TourStep, TourWindow } from "@/components/app-tour"
 import { getTourSteps } from "@/components/tour-steps"
 import { createTourData } from "@/lib/tour-data"
 import { createDemoData } from "@/lib/demo-data"
@@ -127,6 +131,7 @@ export default function HomePage() {
     applyCategoryToName,
     setTransactionsPaid,
     deleteTransaction,
+    restoreTransaction,
     updateConfig,
     createOrUpdateReport,
     deleteReport,
@@ -139,6 +144,7 @@ export default function HomePage() {
     moveToGoal,
     householdInfo,
     syncError,
+    hasUnsyncedChanges,
     loadError,
   } = useFinancialDataContext(cloudTarget, tourData, emulatorData)
   // La app exige cuenta verificada (si la build trae Firebase): hasta entonces no hay datos que usar.
@@ -156,9 +162,6 @@ export default function HomePage() {
   const isVaultLocked = !isEmulator && session.ready && vault.status === "locked"
 
   const [isTransactionFormOpen, setIsTransactionFormOpen] = useState(false)
-  const [isReportModalOpen, setIsReportModalOpen] = useState(false)
-  // Pendientes del mes que se va a cerrar (3.14.0): con ellos, la ventana de pendientes está abierta.
-  const [pendingToClose, setPendingToClose] = useState<Transaction[] | null>(null)
   const [selectedReport, setSelectedReport] = useState<MonthlyReport | null>(null)
   const [isReportsListOpen, setIsReportsListOpen] = useState(false)
   const [isEvolutionOpen, setIsEvolutionOpen] = useState(false)
@@ -207,14 +210,12 @@ export default function HomePage() {
   const [flash, setFlash] = useState<Flash | null>(null)
   const closeFlash = useCallback(() => setFlash(null), [])
 
-  const [transactionsToShow, setTransactionsToShow] = useState(5)
-
-  useEffect(() => {
-    setTransactionsToShow(5)
-  }, [selectedMonth, selectedYear])
-
-  const [monthToCloseReport, setMonthToCloseReport] = useState(getCurrentMonth())
-  const [yearToCloseReport, setYearToCloseReport] = useState(getCurrentYear())
+  // Cierre de un mes: pendientes, ventana del cierre e informe (ver `hooks/use-month-closing.ts`).
+  const closing = useMonthClosing(
+    { data, getTransactionsForMonth, getExistingReport, setTransactionsPaid, updateTransaction, deleteTransaction, createOrUpdateReport },
+    { isTourActive: tourData !== null, setFlash },
+  )
+  const { setTourClosingOpen } = closing
 
   // Memorizado: un array nuevo en cada render anulaba el `useMemo` de `useCalculations`.
   const allTransactionsForSelectedMonth = useMemo(
@@ -248,17 +249,18 @@ export default function HomePage() {
   // Un mes pasado con informe está cerrado: sus transacciones son de solo lectura. Para cambiar
   // algo se borra su informe (si es el último), y el mes vuelve a quedar abierto.
   const isSelectedMonthLocked = !!existingReportForSelectedMonth && !isSelectedMonthCurrent && !isSelectedMonthFuture
-  // Una transacción es de solo lectura si su mes es pasado y tiene informe (para los resultados
-  // de otros meses al buscar).
-  const isTransactionLocked = useCallback(
-    (t: Transaction) => {
-      const month = Number(t.date.slice(5, 7))
-      const year = Number(t.date.slice(0, 4))
+  // Si una fecha cae en un mes pasado con informe.
+  const isDateLocked = useCallback(
+    (date: string) => {
+      const month = Number(date.slice(5, 7))
+      const year = Number(date.slice(0, 4))
       const isPast = year < actualCurrentYear || (year === actualCurrentYear && month < actualCurrentMonth)
       return isPast && !!getExistingReport(month, year)
     },
     [actualCurrentMonth, actualCurrentYear, getExistingReport],
   )
+  // Una transacción es de solo lectura si lo es su mes (para los resultados de otros meses al buscar).
+  const isTransactionLocked = useCallback((t: Transaction) => isDateLocked(t.date), [isDateLocked])
   // Solo el último informe se puede borrar (p. ej. si se cerró el mes sin querer).
   const latestReportId = sortReportsDesc(data.reports)[0]?.id ?? null
   const cumulativeBalances = useMemo(() => calculateCumulativeBalances(data.transactions), [data.transactions])
@@ -358,10 +360,10 @@ export default function HomePage() {
     setIsEventsOpen(false)
     window.setTimeout(() => document.getElementById("transactions-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50)
   }, [])
-  // El mes terminado sin informe más reciente, para el recordatorio de cierre.
-  const latestUnclosed = goalsSummary.unclosedMonths.at(-1) ?? null
+  // El mes terminado sin informe más ANTIGUO, para el recordatorio de cierre (3.18.2). Los meses se cierran
+  // en orden: el saldo de la compartida de cada uno parte del cierre anterior.
+  const nextToClose = goalsSummary.unclosedMonths[0] ?? null
   const recentEvolution = useMemo(() => lastMonths(evolutionPoints, new Date(), 6), [evolutionPoints])
-  const hasMoreTransactions = transactionsToShow < allTransactionsForSelectedMonth.length
 
   // Privacidad en pareja: si mi pareja me oculta sus transacciones individuales (mi rol, arriba).
   const isAmountHidden = useCallback(
@@ -473,68 +475,21 @@ export default function HomePage() {
     setIsTransactionFormOpen(true)
   }
 
+  // Borrar no pide confirmación, pero se puede deshacer desde el aviso (3.19.0).
+  const handleDeleteTransaction = (id: string) => {
+    const deleted = data.transactions.find((t) => t.id === id)
+    if (!deleted || isTourActive) return
+    deleteTransaction(id)
+    setFlash({
+      text: `«${deleted.name}» borrado.`,
+      tone: "success",
+      action: { label: "Deshacer", onClick: () => restoreTransaction(deleted) },
+    })
+  }
+
   const handleCloseTransactionForm = () => {
     setIsTransactionFormOpen(false)
     setEditingTransaction(null)
-  }
-
-  // Abre el cierre de un mes. Si le queda algo sin pagar, antes se decide qué pasa con ello (3.14.0,
-  // ver `lib/closing-pending.ts`); también en el mes en curso (3.14.1): si se cierra, es que ya acabó.
-  const openReportModal = (month: number, year: number) => {
-    setMonthToCloseReport(month)
-    setYearToCloseReport(year)
-    const pending = pendingAtClose(getTransactionsForMonth(month, year))
-    if (pending.length > 0) setPendingToClose(pending)
-    else setIsReportModalOpen(true)
-  }
-
-  const handlePendingConfirm = (decisions: Record<string, PendingDecision>) => {
-    const plan = planPending(pendingToClose ?? [], decisions)
-    if (plan.paid.length) setTransactionsPaid(plan.paid, true)
-    for (const { id, date } of plan.moved) updateTransaction(id, { date })
-    for (const id of plan.zeroed) updateTransaction(id, { amount: 0 })
-    if (plan.zeroed.length) setTransactionsPaid(plan.zeroed, true)
-    for (const id of plan.deleted) deleteTransaction(id)
-    setPendingToClose(null)
-    setIsReportModalOpen(true)
-  }
-
-  const handleOpenReportModalForCurrentMonth = () => openReportModal(actualCurrentMonth, actualCurrentYear)
-
-  // Recordatorio de cierre (3.4.1): abre el cierre del mes terminado sin informe más reciente.
-  const handleOpenReportModalForMonth = (month: number, year: number) => openReportModal(month, year)
-
-  const handleOpenReportModalForSelectedMonth = () => openReportModal(selectedMonth, selectedYear)
-
-  const handleReportSubmission = (
-    reportDataFromModal: Omit<
-      MonthlyReport,
-      | "id"
-      | "createdAt"
-      | "transactions"
-      | "totalIncome"
-      | "totalExpenses"
-      | "person1Income"
-      | "person2Income"
-      | "person1Expenses"
-      | "person2Expenses"
-    >,
-    adjustmentTransactionsToCreate: Omit<Transaction, "id" | "createdAt">[],
-  ) => {
-    const { month, year } = reportDataFromModal
-    const existingReport = getExistingReport(month, year)
-    const previousSharedAdjustment = existingReport?.sharedAdjustment ?? 0
-    createOrUpdateReport(reportDataFromModal, adjustmentTransactionsToCreate, existingReport?.id)
-    setIsReportModalOpen(false)
-    // Si cambia el ajuste de la compartida, los cierres siguientes con compartida dejan de cuadrar.
-    const later = existingReport ? laterSharedClosings(data.reports, month, year) : []
-    if (later.length > 0 && !isZeroMoney(subtractMoney(reportDataFromModal.sharedAdjustment ?? 0, previousSharedAdjustment))) {
-      const next = later[0]
-      setFlash({
-        text: `Informe actualizado. Actualiza ahora el cierre de ${formatMonthYear(next.month, next.year)} para que la compartida vuelva a cuadrar.`,
-        tone: "warning",
-      })
-    }
   }
 
   const handleViewReport = (report: MonthlyReport) => {
@@ -552,7 +507,13 @@ export default function HomePage() {
     }
     const hadData = hasAppData(data)
     if (hadData) downloadAppData(data, "antes-de-importar")
-    replaceAllData(imported.data)
+    // En un hogar, lo que cada persona oculta lo decide ella: un archivo no lo cambia (3.19.0).
+    const config = { ...imported.data.config }
+    if (cloudTarget) {
+      if (data.config.hideIndividualFromPartner) config.hideIndividualFromPartner = data.config.hideIndividualFromPartner
+      else delete config.hideIndividualFromPartner
+    }
+    replaceAllData({ ...imported.data, config })
     setFlash({
       text: hadData ? "Datos importados. Se ha descargado una copia de los anteriores." : "Datos importados.",
       tone: "success",
@@ -563,10 +524,6 @@ export default function HomePage() {
   const handleClearData = () => {
     replaceAllData({ transactions: [], reports: [], config: data.config, goals: [] })
   }
-
-  const handleLoadMoreTransactions = useCallback(() => {
-    setTransactionsToShow((prev) => prev + 5)
-  }, [])
 
   // Marca el mes real actual como "visto" en localStorage.
   const markCurrentMonthSeen = useCallback(() => {
@@ -599,6 +556,28 @@ export default function HomePage() {
     finishReconcile()
   }
 
+  // La app puede pasar días abierta en el móvil (3.19.0): al volver a ella, si ha cambiado el mes, se pasa
+  // al nuevo (si se estaba viendo el que era el actual) y se vuelve a ofrecer lo del mes que termina.
+  const knownMonthRef = useRef({ month: actualCurrentMonth, year: actualCurrentYear })
+  const [monthChanges, setMonthChanges] = useState(0)
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState !== "visible") return
+      const known = knownMonthRef.current
+      const now = { month: getCurrentMonth(), year: getCurrentYear() }
+      if (now.month === known.month && now.year === known.year) return
+      knownMonthRef.current = now
+      if (selectedMonth === known.month && selectedYear === known.year) {
+        setSelectedMonth(now.month)
+        setSelectedYear(now.year)
+      }
+      hasCheckedMonthChange.current = false
+      setMonthChanges((count) => count + 1)
+    }
+    document.addEventListener("visibilitychange", handleVisibility)
+    return () => document.removeEventListener("visibilitychange", handleVisibility)
+  }, [selectedMonth, selectedYear])
+
   // Detección de cambio de mes real: al abrir la app en un mes de calendario nuevo,
   // ofrece reconciliar (marcar pagados) los gastos del mes que se acaba de cerrar.
   // Espera a que los datos estén cargados: en la nube llegan después del primer render.
@@ -606,6 +585,8 @@ export default function HomePage() {
   useEffect(() => {
     // En el emulador no se pregunta por los pagos del mes anterior (ni se apunta el mes visto).
     if (isLoading || isEmulator || hasCheckedMonthChange.current) return
+    // Con otra ventana abierta no se interrumpe: se preguntará la próxima vez que se abra la app.
+    if (monthChanges > 0 && isAnyModalOpen) return
     hasCheckedMonthChange.current = true
 
     const now = new Date()
@@ -633,9 +614,9 @@ export default function HomePage() {
         setLastSeenMonth(currentKey)
       }
     }
-    // Se ejecuta una sola vez, cuando terminan de cargar los datos.
+    // Se ejecuta cuando terminan de cargar los datos y si cambia el mes con la app abierta.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLoading])
+  }, [isLoading, monthChanges])
 
   // --- Tour de bienvenida ---
   // Se muestra una sola vez por usuario: queda marcado en su perfil (en todos sus dispositivos)
@@ -657,7 +638,7 @@ export default function HomePage() {
     isPaidReconcileOpen ||
     isAccountModalOpen ||
     isTransactionFormOpen ||
-    isReportModalOpen ||
+    closing.isReportModalOpen ||
     selectedReport !== null ||
     isReportsListOpen ||
     isEvolutionOpen ||
@@ -666,7 +647,7 @@ export default function HomePage() {
     isAnnualSummaryOpen ||
     isCategoriesOpen ||
     isEventsOpen ||
-    pendingToClose !== null ||
+    closing.pendingToClose !== null ||
     isSettingsModalOpen ||
     isDocumentationModalOpen ||
     copyPrevious.isConfirmOpen
@@ -709,22 +690,18 @@ export default function HomePage() {
   const handleTourOpenChange = useCallback((open: TourWindow | null) => {
     setEditingTransaction(null)
     setIsTransactionFormOpen(open === "transaction-form")
-    if (open === "close-month") {
-      setMonthToCloseReport(getCurrentMonth())
-      setYearToCloseReport(getCurrentYear())
-    }
-    setIsReportModalOpen(open === "close-month")
-  }, [])
+    setTourClosingOpen(open === "close-month")
+  }, [setTourClosingOpen])
 
   const finishTour = useCallback(() => {
     setTourData(null)
     setTourSteps(null)
     setIsTransactionFormOpen(false)
-    setIsReportModalOpen(false)
+    setTourClosingOpen(false)
     markTourSeenOnDevice(uid)
     if (session.services && uid) recordTourCompleted(session.services.db, uid)
     window.scrollTo({ top: 0, behavior: "smooth" })
-  }, [uid, session.services])
+  }, [uid, session.services, setTourClosingOpen])
 
   // Arranca solo la primera vez, cuando no hay ninguna otra ventana abierta. La espera deja que
   // se abran antes las que salen al cargar (p. ej. la de gastos pagados del mes anterior).
@@ -733,6 +710,13 @@ export default function HomePage() {
     const timer = setTimeout(startTour, 600)
     return () => clearTimeout(timer)
   }, [canAutoStartTour, startTour])
+
+  // Con la app ya en pantalla, se descarga el código de las ventanas (ver `lazy-windows.tsx`).
+  useEffect(() => {
+    if (isLoading) return
+    const timer = window.setTimeout(preloadWindows, 1000)
+    return () => window.clearTimeout(timer)
+  }, [isLoading])
 
   // La app exige una cuenta con el email verificado (si la build trae Firebase; si no, es solo local).
   if (session.ready && needsAuth) {
@@ -815,6 +799,7 @@ export default function HomePage() {
                 session={session}
                 singleMode={data.config.singleMode}
                 onOpenAccount={() => setIsAccountModalOpen(true)}
+                hasUnsyncedChanges={hasUnsyncedChanges}
               />
             )}
           </div>
@@ -846,12 +831,12 @@ export default function HomePage() {
       ) : null}
 
       {/* Mes terminado sin cerrar: no cuenta para las metas (3.4.1). */}
-      {!isTourActive && latestUnclosed && (
+      {!isTourActive && nextToClose && (
         <ClosingReminder
-          month={latestUnclosed.month}
-          year={latestUnclosed.year}
-          olderCount={goalsSummary.unclosedMonths.length - 1}
-          onCloseMonth={() => handleOpenReportModalForMonth(latestUnclosed.month, latestUnclosed.year)}
+          month={nextToClose.month}
+          year={nextToClose.year}
+          newerCount={goalsSummary.unclosedMonths.length - 1}
+          onCloseMonth={() => closing.openClosing(nextToClose.month, nextToClose.year)}
         />
       )}
 
@@ -866,12 +851,14 @@ export default function HomePage() {
       )}
 
       {/* Modo local: los datos solo están en este navegador (ver `LocalStorageNotice`). */}
+      {!cloudTarget && !isTourActive && !isEmulator && <UnreadableDataNotice />}
       {!cloudTarget && !isTourActive && !isEmulator && <LocalStorageNotice />}
       {/* Con cuenta: cómo instalarla en iPhone (Safari no lo ofrece solo). */}
       {cloudTarget && !isTourActive && <IosInstallNotice />}
 
-      {/* Abajo, margen para que el footer fijo no tape el final de la página. */}
-      <div className="max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-8 pb-24">
+      {/* En pantallas anchas, margen para que el pie fijo no tape el final; en las demás, el pie va detrás. */}
+      {/* `<main>` (3.22.1): los lectores de pantalla saltan directos al contenido. */}
+      <main className="max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-8 pb-8 wide:pb-24">
         <SummaryCards
           totalIncome={calculations.totalIncome}
           totalExpenses={calculations.totalExpenses}
@@ -983,7 +970,7 @@ export default function HomePage() {
                     </Button>
                   )}
                   <Button
-                    onClick={handleOpenReportModalForCurrentMonth}
+                    onClick={() => closing.openClosing(actualCurrentMonth, actualCurrentYear)}
                     variant="secondary"
                     className="flex-1 min-w-0 flex items-center gap-2"
                   >
@@ -999,7 +986,7 @@ export default function HomePage() {
                   (!existingReportForSelectedMonth || isSelectedMonthPrevious) && (
                   <div className="mb-4">
                     <Button
-                      onClick={handleOpenReportModalForSelectedMonth}
+                      onClick={() => closing.openClosing(selectedMonth, selectedYear)}
                       variant="secondary"
                       className="w-full flex items-center gap-2"
                     >
@@ -1039,15 +1026,12 @@ export default function HomePage() {
               person1Name={data.config.person1Name}
               person2Name={data.config.person2Name}
               onEdit={handleEditTransaction}
-              onDelete={deleteTransaction}
+              onDelete={handleDeleteTransaction}
               onTogglePaid={(id, paid) => setTransactionsPaid([id], paid)}
               selectedMonth={selectedMonth}
               selectedYear={selectedYear}
               onMonthChange={setSelectedMonth}
               onYearChange={setSelectedYear}
-              transactionsToShowCount={transactionsToShow}
-              onLoadMore={handleLoadMoreTransactions}
-              hasMore={hasMoreTransactions}
               singleMode={data.config.singleMode}
               locked={isSelectedMonthLocked}
               allTransactions={data.transactions}
@@ -1057,7 +1041,7 @@ export default function HomePage() {
             />
           </div>
         </div>
-      </div>
+      </main>
 
       <FloatingActions
         onAdd={() => setIsTransactionFormOpen(true)}
@@ -1079,7 +1063,6 @@ export default function HomePage() {
         onSettings={() => setIsSettingsModal(true)}
         onCategories={() => setIsCategoriesOpen(true)}
         onHelp={() => setIsDocumentationModalOpen(true)}
-        isTourActive={isTourActive}
       />
 
       <ConfirmCopyModal
@@ -1126,34 +1109,37 @@ export default function HomePage() {
         nameSuggestions={nameSuggestions}
         categories={categoriesOf(data.config)}
         minDate={minTransactionDate}
+        isDateLocked={isDateLocked}
         viewerRole={viewerRole}
         tagSuggestions={tagSuggestions}
       />
 
       <PendingAtCloseModal
-        isOpen={pendingToClose !== null}
-        month={monthToCloseReport}
-        year={yearToCloseReport}
-        pending={pendingToClose ?? []}
-        onCancel={() => setPendingToClose(null)}
-        onConfirm={handlePendingConfirm}
+        isOpen={closing.pendingToClose !== null}
+        month={closing.month}
+        year={closing.year}
+        moveTo={closing.pendingMoveTo}
+        pending={closing.pendingToClose ?? []}
+        onCancel={closing.cancelPending}
+        onConfirm={closing.confirmPending}
         isAmountHidden={isAmountHidden}
       />
 
-      {isReportModalOpen && (
-        <MonthlyReportModalComponent
-          isOpen={isReportModalOpen}
-          onClose={() => setIsReportModalOpen(false)}
-          onSave={handleReportSubmission}
-          month={monthToCloseReport}
-          year={yearToCloseReport}
-          transactions={getTransactionsForMonth(monthToCloseReport, yearToCloseReport)}
+      {closing.isReportModalOpen && (
+        <MonthlyReportModal
+          isOpen
+          onClose={closing.closeReportModal}
+          onSave={closing.submitReport}
+          month={closing.month}
+          year={closing.year}
+          transactions={closing.closingMonthTransactions}
           person1Name={data.config.person1Name}
           person2Name={data.config.person2Name}
-          existingReport={getExistingReport(monthToCloseReport, yearToCloseReport)}
+          existingReport={closing.existingReport}
           singleMode={data.config.singleMode}
-          allTransactions={data.transactions}
-          laterSharedReports={laterSharedClosings(data.reports, monthToCloseReport, yearToCloseReport)}
+          startAtZero={isTourActive}
+          allTransactions={closing.closingTransactions}
+          laterSharedReports={closing.laterSharedReports}
         />
       )}
 
@@ -1184,20 +1170,24 @@ export default function HomePage() {
         onSelect={showEvent}
       />
 
-      <CategoriesModal
-        isOpen={isCategoriesOpen}
-        onClose={() => setIsCategoriesOpen(false)}
-        config={data.config}
-        onSave={(categories) => updateConfig({ ...data.config, categories })}
-      />
+      {isCategoriesOpen && (
+        <CategoriesModal
+          isOpen={isCategoriesOpen}
+          onClose={() => setIsCategoriesOpen(false)}
+          config={data.config}
+          onSave={(categories) => updateConfig({ ...data.config, categories })}
+        />
+      )}
 
-      <AnnualSummaryModal
-        isOpen={isAnnualSummaryOpen}
-        onClose={() => setIsAnnualSummaryOpen(false)}
-        transactions={data.transactions}
-        config={data.config}
-        currentYear={actualCurrentYear}
-      />
+      {isAnnualSummaryOpen && (
+        <AnnualSummaryModal
+          isOpen={isAnnualSummaryOpen}
+          onClose={() => setIsAnnualSummaryOpen(false)}
+          transactions={data.transactions}
+          config={data.config}
+          currentYear={actualCurrentYear}
+        />
+      )}
 
       <BudgetsModal
         isOpen={isBudgetsOpen}
@@ -1212,15 +1202,17 @@ export default function HomePage() {
         onSave={(owner, limits) => updateConfig(withBudgets(data.config, owner, limits))}
       />
 
-      <EvolutionModal
-        isOpen={isEvolutionOpen}
-        onClose={() => setIsEvolutionOpen(false)}
-        points={evolutionPoints}
-        views={evolutionViews}
-        view={evolutionView}
-        onViewChange={chooseEvolutionView}
-        currentYear={actualCurrentYear}
-      />
+      {isEvolutionOpen && (
+        <EvolutionModal
+          isOpen={isEvolutionOpen}
+          onClose={() => setIsEvolutionOpen(false)}
+          points={evolutionPoints}
+          views={evolutionViews}
+          view={evolutionView}
+          onViewChange={chooseEvolutionView}
+          currentYear={actualCurrentYear}
+        />
+      )}
 
       <ReportsListModal
         isOpen={isReportsListOpen}
@@ -1255,33 +1247,37 @@ export default function HomePage() {
         />
       )}
 
-      <SettingsModal
-        isOpen={isSettingsModalOpen}
-        onClose={() => setIsSettingsModal(false)}
-        config={data.config}
-        onUpdateConfig={updateConfig}
-        appData={data}
-        onImportData={handleImportData}
-        isCloud={cloudTarget !== null}
-        onClearData={handleClearData}
-        person2OpenTransactionsCount={countPerson2OpenTransactions(data.transactions, data.reports)}
-      />
+      {isSettingsModalOpen && (
+        <SettingsModal
+          isOpen={isSettingsModalOpen}
+          onClose={() => setIsSettingsModal(false)}
+          config={data.config}
+          onUpdateConfig={updateConfig}
+          appData={data}
+          onImportData={handleImportData}
+          isCloud={cloudTarget !== null}
+          onClearData={handleClearData}
+          person2OpenTransactionsCount={countPerson2OpenTransactions(data.transactions, data.reports)}
+        />
+      )}
 
-      <AccountModal
-        isOpen={isAccountModalOpen}
-        onClose={() => setIsAccountModalOpen(false)}
-        session={session}
-        householdInfo={householdInfo}
-        person1Name={data.config.person1Name}
-        person2Name={data.config.person2Name}
-        singleMode={data.config.singleMode}
-        onRecoveryCode={(code) => {
-          setIsAccountModalOpen(false)
-          setRecoveryCodeToShow(code)
-        }}
-        hidesOwnFromPartner={viewerRole ? Boolean(data.config.hideIndividualFromPartner?.[viewerRole]) : false}
-        onHideOwnFromPartnerChange={viewerRole ? handleHideOwnFromPartnerChange : undefined}
-      />
+      {isAccountModalOpen && (
+        <AccountModal
+          isOpen={isAccountModalOpen}
+          onClose={() => setIsAccountModalOpen(false)}
+          session={session}
+          householdInfo={householdInfo}
+          person1Name={data.config.person1Name}
+          person2Name={data.config.person2Name}
+          singleMode={data.config.singleMode}
+          onRecoveryCode={(code) => {
+            setIsAccountModalOpen(false)
+            setRecoveryCodeToShow(code)
+          }}
+          hidesOwnFromPartner={viewerRole ? Boolean(data.config.hideIndividualFromPartner?.[viewerRole]) : false}
+          onHideOwnFromPartnerChange={viewerRole ? handleHideOwnFromPartnerChange : undefined}
+        />
+      )}
 
       <MasterCheckDialog
         isOpen={isMasterCheckOpen}
@@ -1296,16 +1292,18 @@ export default function HomePage() {
         onClose={() => setRecoveryCodeToShow(null)}
       />
 
-      <DocumentationModal
-        isOpen={isDocumentationModalOpen}
-        onClose={() => setIsDocumentationModalOpen(false)}
-        person1Name={data.config.person1Name}
-        person2Name={data.config.person2Name}
-        onStartTour={() => {
-          setIsDocumentationModalOpen(false)
-          startTour()
-        }}
-      />
+      {isDocumentationModalOpen && (
+        <DocumentationModal
+          isOpen={isDocumentationModalOpen}
+          onClose={() => setIsDocumentationModalOpen(false)}
+          person1Name={data.config.person1Name}
+          person2Name={data.config.person2Name}
+          onStartTour={() => {
+            setIsDocumentationModalOpen(false)
+            startTour()
+          }}
+        />
+      )}
 
       {tourSteps && <AppTour steps={tourSteps} onFinish={finishTour} onOpenChange={handleTourOpenChange} />}
       <UpdateNotice />

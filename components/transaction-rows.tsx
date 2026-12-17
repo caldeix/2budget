@@ -34,7 +34,7 @@ const amountTone = (t: Transaction, tones: { income: string; contribution: strin
 const dotColor = (t: Transaction) =>
   amountTone(t, { income: "bg-green-600", contribution: "bg-primary", nonComputable: "bg-gray-500", expense: "bg-red-600" })
 const amountColor = (t: Transaction) =>
-  amountTone(t, { income: "text-green-600", contribution: "text-primary", nonComputable: "text-gray-500", expense: "text-red-600" })
+  amountTone(t, { income: "text-green-600", contribution: "text-primary", nonComputable: "text-muted-foreground", expense: "text-red-600" })
 /** Signo del importe: una aportación no suma ni resta (es un traspaso), lleva una flecha. */
 const amountSign = (t: Transaction) => (t.type === "income" ? "+" : isContribution(t) ? "→ " : "-")
 
@@ -75,7 +75,7 @@ function TagChip({ tag, onClick }: { tag: string; onClick: (tag: string) => void
     <button
       type="button"
       onClick={() => onClick(tag)}
-      className="inline-flex items-center gap-1 rounded-full bg-secondary/15 px-2 py-0.5 text-xs font-medium text-secondary hover:bg-secondary/25 whitespace-nowrap"
+      className="relative inline-flex items-center gap-1 rounded-full bg-secondary/15 px-2 py-0.5 text-xs before:absolute before:-inset-x-1 before:-inset-y-3 before:content-[''] sm:before:hidden font-medium text-secondary hover:bg-secondary/25 whitespace-nowrap"
       aria-label={`Ver todo lo de ${tag}`}
       title="Ver todo lo de este evento"
     >
@@ -100,10 +100,9 @@ export function TransactionRowDesktop({
 }) {
   const { singleMode, desktopGridCols, isOtherMonth, isRowLocked, isAmountHidden, getOwnerDisplay, getCategoryBadge, onEdit, onDelete, onTogglePaid, onTagClick } = ctx
   return (
-    <div data-tour={index === 0 ? "tx-row" : undefined} className={cn(
+    <div role="listitem" data-tour={index === 0 ? "tx-row" : undefined} className={cn(
       "hidden sm:grid items-center gap-4 px-6 py-4 hover:bg-muted/50 transition-colors",
       desktopGridCols,
-      transaction.nonComputable && "opacity-70"
     )}>
       <div className="flex items-center gap-3">
         <div className={`w-2 h-2 rounded-full ${dotColor(transaction)}`} />
@@ -120,8 +119,9 @@ export function TransactionRowDesktop({
           </div>
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className={cn("text-sm font-medium", transaction.nonComputable && "text-muted-foreground")}>
+      {/* `anywhere`: un nombre largo sin espacios se parte en vez de ensanchar la página (3.20.0). */}
+      <div className="flex flex-wrap items-center gap-2 min-w-0 [overflow-wrap:anywhere]">
+        <span className={cn("text-sm font-medium min-w-0", transaction.nonComputable && "text-muted-foreground")}>
           {transaction.name}
         </span>
         {transaction.tag && <TagChip tag={transaction.tag} onClick={onTagClick} />}
@@ -134,7 +134,7 @@ export function TransactionRowDesktop({
       </div>
       <div>{getCategoryBadge(transaction, true)}</div>
       {!singleMode && (
-        <div className={cn("text-sm", transaction.nonComputable ? "text-muted-foreground" : "text-foreground")}>
+        <div className={cn("text-sm min-w-0 [overflow-wrap:anywhere]", transaction.nonComputable ? "text-muted-foreground" : "text-foreground")}>
           {getOwnerDisplay(transaction)}
         </div>
       )}
@@ -232,7 +232,7 @@ export function TransactionRowMobile({
 }) {
   const { isOtherMonth, isRowLocked, isAmountHidden, getOwnerDisplay, getCategoryBadge, onEdit, onDelete, onTogglePaid, onTagClick } = ctx
   return (
-    <div data-tour={index === 0 ? "tx-row" : undefined} className="sm:hidden">
+    <div role="listitem" data-tour={index === 0 ? "tx-row" : undefined} className="sm:hidden">
       <div className="p-0 relative overflow-hidden">
         <div
           className={cn(
@@ -290,17 +290,16 @@ export function TransactionRowMobile({
               )}
             </div>
           </div>
-          <div className="flex items-center justify-between text-sm text-muted-foreground">
+          {/* El reparto, en su propia línea: al lado se pisaba con el nombre (3.20.0). */}
+          <div className="space-y-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
             <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <span className={cn("font-medium", transaction.nonComputable ? "text-muted-foreground" : "text-foreground")}>
+              <span className={cn("font-medium min-w-0", transaction.nonComputable ? "text-muted-foreground" : "text-foreground")}>
                 {transaction.name}
               </span>
               {transaction.tag && <TagChip tag={transaction.tag} onClick={onTagClick} />}
             </div>
             {getOwnerDisplay(transaction) && (
-              <span className={transaction.nonComputable ? "text-muted-foreground" : ""}>
-                {getOwnerDisplay(transaction)}
-              </span>
+              <p className="text-xs">{getOwnerDisplay(transaction)?.replace(" \n ", " · ")}</p>
             )}
           </div>
           <div className="flex justify-between items-center text-xs text-muted-foreground">
