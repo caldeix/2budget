@@ -31,10 +31,12 @@ import {
   increment,
   getDocs,
   onSnapshot,
+  query,
   runTransaction,
   setDoc,
   Timestamp,
   updateDoc,
+  where,
   writeBatch,
   type DocumentReference,
   type DocumentSnapshot,
@@ -1160,8 +1162,14 @@ export async function leaveHousehold(db: Firestore, hid: string, uid: string): P
   // a medias. Sin red, `getDocFromServer` falla y no se toca nada.
   const snap = await getDocFromServer(householdRef(db, hid)).catch((error) => {
     if (errorCode(error) === "unavailable") throw new HouseholdError("Necesitas conexión para salir.")
+    // Ya no es miembro (su pareja le quitó del hogar, 3.22.0): solo queda soltar el perfil.
+    if (errorCode(error) === "permission-denied") return null
     throw error
   })
+  if (snap === null) {
+    await setDoc(userRef(db, uid), { householdId: null }, { merge: true })
+    return
+  }
   const members: string[] = snap.exists() ? (snap.data().members ?? []) : []
 
   if (members.length > 1) {
@@ -1201,6 +1209,56 @@ export async function leaveHousehold(db: Firestore, hid: string, uid: string): P
     batch.delete(householdRef(db, hid))
   }
   batch.set(userRef(db, uid), { householdId: null }, { merge: true })
+  await batch.commit()
+}
+
+// ---------------------------------------------------------------------------
+// Invitaciones sin usar y quitar a la pareja (3.22.0)
+// ---------------------------------------------------------------------------
+
+/** Invitación sin usar: su id (el principio del código; el secreto no se guarda) y su caducidad. */
+export interface PendingInvite {
+  id: string
+  expiresAt: Date
+}
+
+/**
+ * @function listInvites
+ * @description Invitaciones del hogar que aún no se han usado ni han caducado. Antes no había forma de
+ *              verlas: un código pasado por un canal equivocado seguía valiendo 48 horas.
+ */
+export async function listInvites(db: Firestore, hid: string): Promise<PendingInvite[]> {
+  const snap = await getDocs(query(collection(db, "invites"), where("householdId", "==", hid)))
+  const now = Date.now()
+  return snap.docs
+    .map((d) => ({ id: d.id, expiresAt: (d.data().expiresAt as Timestamp).toDate() }))
+    .filter((invite) => invite.expiresAt.getTime() > now)
+    .sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime())
+}
+
+/** Anula una invitación: el código deja de servir. */
+export async function cancelInvite(db: Firestore, id: string): Promise<void> {
+  const batch = writeBatch(db)
+  batch.delete(inviteRef(db, id))
+  await batch.commit()
+}
+
+/**
+ * @function removeMember
+ * @description Quita del hogar al otro miembro: deja de ser miembro (las reglas le impiden leer nada desde
+ *              ese momento) y se borran sus copias de la clave. Lo que tuviera exportado o en su
+ *              dispositivo no se puede quitar. Para volver necesita una invitación nueva.
+ */
+export async function removeMember(db: Firestore, hid: string, uid: string, otherUid: string): Promise<void> {
+  if (otherUid === uid) throw new HouseholdError("Para irte tú, usa «Salir del hogar».")
+  const batch = writeBatch(db)
+  batch.update(householdRef(db, hid), {
+    members: arrayRemove(otherUid),
+    [`roles.${otherUid}`]: deleteField(),
+    [`memberEmails.${otherUid}`]: deleteField(),
+  })
+  batch.delete(keyRef(db, hid, otherUid))
+  batch.delete(recoveryRef(db, hid, otherUid))
   await batch.commit()
 }
 

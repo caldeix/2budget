@@ -84,6 +84,13 @@ service cloud.firestore {
             && !(request.auth.uid in after.roles)
             && after.memberEmails.diff(before.memberEmails).affectedKeys().hasOnly([request.auth.uid])
             && !(request.auth.uid in after.memberEmails))
+          // Quitar a la pareja (3.22.0): se queda solo quien lo hace, con su rol y su email de antes.
+          || (changed.hasOnly(['members', 'roles', 'memberEmails'])
+            && before.members.size() == 2
+            && after.members == [request.auth.uid]
+            && after.roles.keys().hasOnly([request.auth.uid])
+            && after.roles[request.auth.uid] == before.roles[request.auth.uid]
+            && after.memberEmails.keys().hasOnly([request.auth.uid]))
         );
     }
 
@@ -110,6 +117,13 @@ service cloud.firestore {
     function followsRev() {
       return !('rev' in resource.data)
         || request.resource.data.get('prevRev', null) == resource.data.rev;
+    }
+
+    // Quien escribe es miembro y `memberId` deja de serlo en esta misma escritura (quitar a la pareja).
+    function removedNow(hid, memberId) {
+      return isMember(hid)
+        && memberId in householdData(hid).members
+        && !(memberId in getAfter(/databases/$(database)/documents/households/$(hid)).data.members);
     }
 
     // Perfil: solo su dueño.
@@ -153,25 +167,28 @@ service cloud.firestore {
         allow update: if isMember(hid) && isRevisionedDoc() && followsRev();
       }
 
-      // Clave del hogar envuelta con la contraseña maestra de cada miembro: solo la suya.
+      // Clave del hogar envuelta con la contraseña maestra de cada miembro: solo la suya. La de quien
+      // deja de ser miembro la puede borrar el que se queda, en la misma escritura (3.22.0).
       match /keys/{memberId} {
         allow read: if request.auth.uid == memberId && isMember(hid);
         allow create, update: if request.auth.uid == memberId && isMemberAfter(hid);
-        allow delete: if request.auth.uid == memberId && isMember(hid);
+        allow delete: if (request.auth.uid == memberId && isMember(hid)) || removedNow(hid, memberId);
       }
 
       // Clave del hogar envuelta con el código de recuperación de cada miembro: solo la suya.
       match /recovery/{memberId} {
         allow read: if request.auth.uid == memberId && isMember(hid);
         allow create, update: if request.auth.uid == memberId && isMemberAfter(hid);
-        allow delete: if request.auth.uid == memberId && isMember(hid);
+        allow delete: if (request.auth.uid == memberId && isMember(hid)) || removedNow(hid, memberId);
       }
     }
 
-    // Invitaciones: se leen por código (sin poder listarlas) y las crea un miembro del hogar, con
+    // Invitaciones: se leen por código (un miembro lista las de su hogar) y las crea un miembro del hogar, con
     // caducidad de 48 horas como mucho. Las borra un miembro, o quien se une en la misma escritura.
     match /invites/{code} {
       allow get: if signedIn();
+      // Las de su hogar, para verlas y anularlas (3.22.0). Sin el secreto, que no se guarda, no sirven.
+      allow list: if signedIn() && isMember(resource.data.householdId);
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(['householdId', 'createdBy', 'expiresAt', 'salt', 'iv', 'wrappedKey', 'iterations'])
         && request.resource.data.createdBy == request.auth.uid
