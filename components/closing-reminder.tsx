@@ -1,8 +1,8 @@
 /**
  * @file components/closing-reminder.tsx
  * @description Recordatorio de cierre de mes (3.4.1). Un mes terminado sin informe no cuenta para las
- *              metas de ahorro (ver `lib/goals.ts`): se avisa del más reciente, con un botón para
- *              cerrarlo. «Ahora no» lo oculta hasta la próxima vez que se abra la app.
+ *              metas de ahorro (ver `lib/goals.ts`): se avisa del más antiguo (se cierran en orden,
+ *              3.18.2), con un botón para cerrarlo. «Ahora no» lo oculta hasta la próxima vez que se abra la app.
  */
 
 "use client"
@@ -15,14 +15,14 @@ import { getMonthName } from "@/lib/utils"
 interface ClosingReminderProps {
   month: number
   year: number
-  /** Otros meses terminados sin cerrar, más antiguos. */
-  olderCount: number
+  /** Otros meses terminados sin cerrar, más recientes. */
+  newerCount: number
   onCloseMonth: () => void
 }
 
 const dismissKey = (month: number, year: number) => `2budget:closing-reminder-dismissed:${year}-${month}`
 
-export function ClosingReminder({ month, year, olderCount, onCloseMonth }: ClosingReminderProps) {
+export function ClosingReminder({ month, year, newerCount, onCloseMonth }: ClosingReminderProps) {
   // Oculto hasta comprobar si ya se dijo «Ahora no» en esta sesión (sin destello al cargar).
   const [dismissed, setDismissed] = useState(true)
 
@@ -52,7 +52,7 @@ export function ClosingReminder({ month, year, olderCount, onCloseMonth }: Closi
         <CalendarCheck className="h-5 w-5 text-amber-600 shrink-0" />
         <p className="text-sm text-amber-700 flex-1 min-w-[12rem]">
           <strong>{name}</strong> ha terminado y está sin cerrar
-          {olderCount > 0 ? ` (y ${olderCount === 1 ? "otro mes anterior" : `${olderCount} meses anteriores`})` : ""}. Ciérralo
+          {newerCount > 0 ? ` (y ${newerCount === 1 ? "otro mes posterior" : `${newerCount} meses posteriores`})` : ""}. Ciérralo
           con el dinero real de cada cuenta para que cuadre y su ahorro cuente en las metas.
         </p>
         <div className="flex items-center gap-2">

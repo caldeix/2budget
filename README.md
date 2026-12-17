@@ -9,7 +9,7 @@
 [![Autor: caldeix](https://img.shields.io/badge/autor-caldeix-181717?logo=github&logoColor=white)](https://github.com/caldeix)
 [![© 2026 Caldeix](https://img.shields.io/badge/%C2%A9_2026-Caldeix-D4AF37)](LICENSE)
 
-![Version](https://img.shields.io/badge/Version-3.18.1-gold.svg)
+![Version](https://img.shields.io/badge/Version-3.18.2-gold.svg)
 ![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=next.js&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
@@ -56,6 +56,21 @@ Sin servidor propio: la web es estática (GitHub Pages) y los datos se guardan e
 ---
 
 ## Changelog
+
+### v3.18.2 — Datos y cierres que cuadran
+
+- Al editar un gasto con etiqueta, la etiqueta ya no se borra
+- Los importes admiten el punto de miles: «1.234,56» ya no se guarda como 1,23 €, también en los filtros. Si se pega algo que no se entiende, se avisa
+- Buscar en todos los meses o por evento enseña todos los resultados, y el contador es el de lo encontrado
+- El selector de mes se abre en el mes que se está viendo
+- El recordatorio propone cerrar primero el mes más antiguo, y al cerrar un mes anterior a otro ya cerrado se avisa de lo que hay que actualizar
+- Un gasto pendiente ya no se puede pasar a un mes cerrado, donde se descontaba dos veces: va al primero que siga abierto
+- Lo decidido con los pendientes se aplica al generar el informe: si se cancela, no cambia nada
+- Al actualizar un cierre, si el mes ha cambiado desde entonces, se avisa y se pide revisar el dinero real
+- Copiar el mes anterior trae los fijos e ingresos que falten aunque ya haya alguno, y enseña cuáles
+- Cerrar sesión con cambios sin subir avisa antes de perderlos, y la nube de la cabecera pasa a ámbar mientras queden
+- Quien vuelve a un hogar ocupa el puesto libre: ya no puede haber dos Personas 2. Necesita publicar `firestore.rules`
+- SemVer: 3.18.1 → 3.18.2 (PATCH)
 
 ### v3.18.1 — Librerías al día
 

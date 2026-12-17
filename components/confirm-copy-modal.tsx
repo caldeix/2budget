@@ -123,6 +123,8 @@ export function ConfirmCopyModal({
             <p>
               ¿Estás seguro de que deseas copiar {what} del mes anterior a {monthName} {year}?
             </p>
+            {/* Con nombres: si algo ya está en el mes con otro nombre, se ve antes de duplicarlo (3.18.2). */}
+            <p className="text-sm text-muted-foreground">{sorted.map((t) => t.name).join(", ")}.</p>
             <p className="text-sm text-muted-foreground">Esta acción no se puede deshacer.</p>
             <div className="flex flex-wrap justify-end gap-2 pt-4">
               <Button variant="outline" onClick={onClose}>

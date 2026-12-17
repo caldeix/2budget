@@ -11,7 +11,7 @@ import { useEffect, useState } from "react"
 import type { Transaction } from "@/types"
 import { Modal } from "@/components/ui/modal"
 import { Button } from "@/components/ui/button"
-import { cn, formatCurrency, getMonthName } from "@/lib/utils"
+import { cn, formatCurrency, getMonthName, getNextMonthYear } from "@/lib/utils"
 import { HIDDEN_AMOUNT } from "@/lib/privacy"
 import { dropActionFor, type PendingDecision } from "@/lib/closing-pending"
 
@@ -19,6 +19,8 @@ interface PendingAtCloseModalProps {
   isOpen: boolean
   month: number
   year: number
+  /** Mes al que pasa lo que llega tarde: el primero sin cerrar (ver `nextOpenMonth`). */
+  moveTo: { month: number; year: number }
   pending: Transaction[]
   /** Volver sin cerrar el mes. */
   onCancel: () => void
@@ -34,6 +36,7 @@ export function PendingAtCloseModal({
   isOpen,
   month,
   year,
+  moveTo,
   pending,
   onCancel,
   onConfirm,
@@ -59,7 +62,10 @@ export function PendingAtCloseModal({
   }
 
   const monthName = getMonthName(month).toLowerCase()
-  const nextMonthName = getMonthName(month === 12 ? 1 : month + 1).toLowerCase()
+  const nextMonthName = getMonthName(moveTo.month).toLowerCase()
+  // Si el mes siguiente ya está cerrado, se explica por qué se salta.
+  const following = getNextMonthYear(month, year)
+  const skipsClosedMonth = following.month !== moveTo.month || following.year !== moveTo.year
   const isComplete = pending.every((t) => decisions[t.id])
   const toDelete = pending.filter((t) => decisions[t.id] === "drop" && dropActionFor(t) === "delete")
 
@@ -77,7 +83,7 @@ export function PendingAtCloseModal({
       <div className="p-6 space-y-4">
         <p className="text-sm text-muted-foreground">
           Antes de cerrar {monthName}, di qué pasa con lo que sigue sin pagar. Si no, el cierre lo contaría como
-          gastado y el ajuste saldría descuadrado.
+          gastado y el ajuste saldría descuadrado. No se cambia nada hasta que generes el informe.
         </p>
 
         <div className="max-h-[50vh] overflow-y-auto divide-y divide-border rounded-lg border">
@@ -134,6 +140,8 @@ export function PendingAtCloseModal({
         <ul className="text-xs text-muted-foreground space-y-1">
           <li>
             <strong>Pasar a {nextMonthName}</strong>: llega tarde. Pasa al día 1 de {nextMonthName}, aún pendiente.
+            {skipsClosedMonth &&
+              ` ${getMonthName(following.month)} ya está cerrado: si se pagó entonces, elige «Ya pagado».`}
           </li>
           <li>
             <strong>Dejar a 0 €</strong> (gastos fijos): este mes no se paga, pero sigue en la lista para los siguientes.
@@ -145,8 +153,8 @@ export function PendingAtCloseModal({
 
         {isConfirmingDelete && (
           <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-            Se {toDelete.length === 1 ? "borrará" : "borrarán"} {toDelete.map((t) => `«${t.name}»`).join(", ")}. No se
-            puede deshacer. Pulsa otra vez para seguir.
+            Se {toDelete.length === 1 ? "borrará" : "borrarán"} {toDelete.map((t) => `«${t.name}»`).join(", ")}. Se hará
+            al generar el informe y no se podrá deshacer. Pulsa otra vez para seguir.
           </p>
         )}
 

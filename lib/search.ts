@@ -5,6 +5,7 @@
  */
 
 import type { Transaction } from "@/types"
+import { parseAmountText } from "@/lib/money"
 
 /** Lo escrito en «Más filtros»: fechas `YYYY-MM-DD` e importes tal cual (vacío = sin ese filtro). */
 export interface AdvancedFilters {
@@ -16,13 +17,8 @@ export interface AdvancedFilters {
 
 export const EMPTY_ADVANCED_FILTERS: AdvancedFilters = { from: "", to: "", min: "", max: "" }
 
-/** Importe escrito («12,50» o «12.50»), o `null` si está vacío o no es un número. */
-export function parseAmountFilter(value: string): number | null {
-  const text = value.trim().replace(",", ".")
-  if (text === "") return null
-  const amount = Number(text)
-  return Number.isFinite(amount) ? amount : null
-}
+/** Importe escrito («12,50», «12.50» o «1.234,56»), o `null` si está vacío o no se entiende. */
+export const parseAmountFilter = (value: string): number | null => parseAmountText(value)
 
 /** Cuántos de los filtros están puestos (para el botón «Más filtros»). */
 export function activeAdvancedCount(filters: AdvancedFilters): number {

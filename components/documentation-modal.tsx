@@ -246,9 +246,9 @@ export function DocumentationModal({ isOpen, onClose, person1Name, person2Name, 
             <AccordionContent className="space-y-4 text-muted-foreground">
               <p>
                 El botón de copiar trae al mes que estás viendo los gastos fijos, los ingresos y las aportaciones a la
-                compartida del mes anterior (los ajustes de cierre no se copian), cada uno con su categoría. Se mira
-                por persona: si el mes ya tiene, por ejemplo, ingresos tuyos, los tuyos no se vuelven a copiar, pero
-                los de tu pareja sí.
+                compartida del mes anterior (los ajustes de cierre no se copian), cada uno con su categoría. Solo se
+                copia lo que falta: si el mes ya tiene, por ejemplo, la luz, esa no se vuelve a copiar, pero el resto
+                de gastos fijos sí. Se compara por nombre y por persona.
               </p>
               <ul className="list-disc list-inside space-y-1">
                 <li>

@@ -1,13 +1,16 @@
 /**
  * @file hooks/use-copy-previous-month.ts
  * @description Copiar al mes seleccionado los gastos fijos, los ingresos y las aportaciones del mes
- *              anterior (3.1.1: separado de `app/page.tsx`). Cada tipo se copia solo si el mes aún no
- *              lo tiene, para no duplicar; las copias se fechan el día 1 y conservan su categoría.
+ *              anterior (3.1.1: separado de `app/page.tsx`). Se copia solo lo que el mes aún no tiene,
+ *              para no duplicar; las copias se fechan el día 1 y conservan su categoría.
  *
  *              Por persona (3.15.0): lo que falta se mira por tipo Y por dueño (antes, una nómina apuntada
  *              a mano impedía copiar los ingresos de la pareja), y lo que la pareja oculta no se copia:
  *              se queda para ella, que al entrar ve un aviso con lo suyo que falta (`mineMissing`) y lo
  *              copia revisando sus importes.
+ *
+ *              Uno a uno (3.18.2): los fijos y los ingresos se comparan también por nombre. Antes, con un
+ *              solo gasto fijo en el mes (apuntado a mano o pasado del anterior) no se copiaba ningún otro.
  */
 
 "use client"
@@ -17,6 +20,7 @@ import type { Transaction, TransactionFormData } from "@/types"
 import type { CopyAmounts } from "@/components/confirm-copy-modal"
 import type { Flash } from "@/components/flash-message"
 import { isClosingAdjustment, isContribution } from "@/lib/aggregations"
+import { normalizeName } from "@/lib/categories"
 import { getMonthName, getPreviousMonthYear } from "@/lib/utils"
 import { belongsOnlyTo, type Person } from "@/lib/privacy"
 
@@ -29,8 +33,16 @@ const isCopyableContribution = (t: Transaction) => isContribution(t)
 /** Tipo de copia de una transacción (o `null` si no se copia). */
 const copyKindOf = (t: Transaction) =>
   isFixedExpense(t) ? "fixed" : isCopyableIncome(t) ? "income" : isCopyableContribution(t) ? "contribution" : null
-/** Hueco que ocupa en el mes: su tipo de copia y su dueño. Si el mes ya tiene uno igual, no se copia. */
-const copySlotOf = (t: Transaction) => `${copyKindOf(t)}:${t.owner}`
+/** Nombre con el que se copia: sin el sufijo " (copiado)" que dejaban versiones anteriores. */
+const copyNameOf = (t: Transaction) => t.name.replace(/( \(copiado\))+$/, "")
+/** Su tipo de copia y su dueño. */
+const copyGroupOf = (t: Transaction) => `${copyKindOf(t)}:${t.owner}`
+/**
+ * Hueco que ocupa en el mes: si el mes ya tiene uno igual, no se copia. Una aportación es la de cada uno,
+ * se llame como se llame (su nombre lleva el de la persona, que puede cambiar).
+ */
+const copySlotOf = (t: Transaction) =>
+  isCopyableContribution(t) ? copyGroupOf(t) : `${copyGroupOf(t)}:${normalizeName(copyNameOf(t))}`
 
 interface UseCopyPreviousMonthOptions {
   selectedMonth: number
@@ -59,23 +71,32 @@ export function useCopyPreviousMonth({
   const [isConfirmOpen, setIsConfirmOpen] = useState(false)
   const [transactionsToCopy, setTransactionsToCopy] = useState<Transaction[]>([])
 
-  // Lo del mes anterior que aún falta en el mes seleccionado, por tipo y dueño.
+  // Lo del mes anterior que aún falta en el mes seleccionado. Con dos iguales (dos seguros con el mismo
+  // nombre), cada una que ya esté cubre solo una.
   const missing = useMemo(() => {
     const { month, year } = getPreviousMonthYear(selectedMonth, selectedYear)
-    const present = new Set(monthTransactions.filter((t) => copyKindOf(t)).map(copySlotOf))
-    return getTransactionsForMonth(month, year).filter((t) => copyKindOf(t) && !present.has(copySlotOf(t)))
+    const present = new Map<string, number>()
+    for (const t of monthTransactions) {
+      if (copyKindOf(t)) present.set(copySlotOf(t), (present.get(copySlotOf(t)) ?? 0) + 1)
+    }
+    return getTransactionsForMonth(month, year).filter((t) => {
+      if (!copyKindOf(t)) return false
+      const left = present.get(copySlotOf(t)) ?? 0
+      if (left === 0) return true
+      if (!isCopyableContribution(t)) present.set(copySlotOf(t), left - 1)
+      return false
+    })
   }, [selectedMonth, selectedYear, monthTransactions, getTransactionsForMonth])
   // Lo que copio yo: todo lo que falta menos lo que mi pareja me oculta.
   const copyable = useMemo(() => missing.filter((t) => !isAmountHidden(t)), [missing, isAmountHidden])
   // Lo mío que falta cuando el mes ya está preparado: tiene algo copiable que no es solo mío (mi pareja
-  // copió lo suyo y lo compartido). Lo que apunto yo a mano no cuenta como «preparado».
-  const mineMissing = useMemo(
-    () =>
-      viewer && monthTransactions.some((t) => copyKindOf(t) && !belongsOnlyTo(t, viewer))
-        ? missing.filter((t) => belongsOnlyTo(t, viewer))
-        : [],
-    [viewer, monthTransactions, missing],
-  )
+  // copió lo suyo y lo compartido). Lo que apunto yo a mano no cuenta como «preparado». Solo avisa si de ese
+  // tipo no hay nada mío: si quité o renombré un fijo a propósito, no insiste.
+  const mineMissing = useMemo(() => {
+    if (!viewer || !monthTransactions.some((t) => copyKindOf(t) && !belongsOnlyTo(t, viewer))) return []
+    const groups = new Set(monthTransactions.filter((t) => copyKindOf(t)).map(copyGroupOf))
+    return missing.filter((t) => belongsOnlyTo(t, viewer) && !groups.has(copyGroupOf(t)))
+  }, [viewer, monthTransactions, missing])
 
   // Las aportaciones solo faltan si el mes anterior las tenía (sin cuenta compartida no hay nada que copiar).
   const previousMonthHasContributions = useMemo(() => {
@@ -114,8 +135,7 @@ export function useCopyPreviousMonth({
         addTransaction({
           type: transaction.type,
           category: transaction.category,
-          // Se copia con el mismo nombre, limpiando el sufijo " (copiado)" que dejaban versiones anteriores.
-          name: transaction.name.replace(/( \(copiado\))+$/, ""),
+          name: copyNameOf(transaction),
           // Importe revisado en el modal ("Revisar importes"), o el del mes anterior.
           amount: amounts[transaction.id] ?? transaction.amount,
           owner: transaction.owner,

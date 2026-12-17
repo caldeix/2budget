@@ -22,7 +22,7 @@ import {
 import { countPerson2OpenTransactions } from "@/lib/single-mode"
 import { isClosingAdjustment, isPayable } from "@/lib/aggregations"
 import { isHiddenFromViewer, partnerOf, type Person } from "@/lib/privacy"
-import { laterSharedClosings } from "@/lib/shared-account"
+import { laterSharedClosings, sharedBalanceUntil } from "@/lib/shared-account"
 import { addMoney, isZeroMoney, subtractMoney } from "@/lib/money"
 import { categoriesOf, categoryNameOf, normalizeName } from "@/lib/categories"
 import { CategorySpreadModal } from "@/components/category-spread-modal"
@@ -70,7 +70,7 @@ import { APP_VERSION, isOlderVersion } from "@/lib/app-version"
 import { ConfirmCopyModal } from "@/components/confirm-copy-modal"
 import { PaidReconciliationModal } from "@/components/paid-reconciliation-modal"
 import { PendingAtCloseModal } from "@/components/pending-at-close-modal"
-import { pendingAtClose, planPending, type PendingDecision } from "@/lib/closing-pending"
+import { nextOpenMonth, pendingAtClose, planPending, previewPending, type PendingDecision, type PendingPlan } from "@/lib/closing-pending"
 import { AccountModal } from "@/components/account-modal"
 import { CloudStatus } from "@/components/cloud-status"
 import { VaultUnlock } from "@/components/vault-unlock"
@@ -139,6 +139,7 @@ export default function HomePage() {
     moveToGoal,
     householdInfo,
     syncError,
+    hasUnsyncedChanges,
     loadError,
   } = useFinancialDataContext(cloudTarget, tourData, emulatorData)
   // La app exige cuenta verificada (si la build trae Firebase): hasta entonces no hay datos que usar.
@@ -159,6 +160,8 @@ export default function HomePage() {
   const [isReportModalOpen, setIsReportModalOpen] = useState(false)
   // Pendientes del mes que se va a cerrar (3.14.0): con ellos, la ventana de pendientes está abierta.
   const [pendingToClose, setPendingToClose] = useState<Transaction[] | null>(null)
+  // Lo decidido con ellos: se aplica al generar el informe, no antes (si se cancela, no cambia nada).
+  const [pendingPlan, setPendingPlan] = useState<PendingPlan | null>(null)
   const [selectedReport, setSelectedReport] = useState<MonthlyReport | null>(null)
   const [isReportsListOpen, setIsReportsListOpen] = useState(false)
   const [isEvolutionOpen, setIsEvolutionOpen] = useState(false)
@@ -207,12 +210,6 @@ export default function HomePage() {
   const [flash, setFlash] = useState<Flash | null>(null)
   const closeFlash = useCallback(() => setFlash(null), [])
 
-  const [transactionsToShow, setTransactionsToShow] = useState(5)
-
-  useEffect(() => {
-    setTransactionsToShow(5)
-  }, [selectedMonth, selectedYear])
-
   const [monthToCloseReport, setMonthToCloseReport] = useState(getCurrentMonth())
   const [yearToCloseReport, setYearToCloseReport] = useState(getCurrentYear())
 
@@ -248,17 +245,18 @@ export default function HomePage() {
   // Un mes pasado con informe está cerrado: sus transacciones son de solo lectura. Para cambiar
   // algo se borra su informe (si es el último), y el mes vuelve a quedar abierto.
   const isSelectedMonthLocked = !!existingReportForSelectedMonth && !isSelectedMonthCurrent && !isSelectedMonthFuture
-  // Una transacción es de solo lectura si su mes es pasado y tiene informe (para los resultados
-  // de otros meses al buscar).
-  const isTransactionLocked = useCallback(
-    (t: Transaction) => {
-      const month = Number(t.date.slice(5, 7))
-      const year = Number(t.date.slice(0, 4))
+  // Si una fecha cae en un mes pasado con informe.
+  const isDateLocked = useCallback(
+    (date: string) => {
+      const month = Number(date.slice(5, 7))
+      const year = Number(date.slice(0, 4))
       const isPast = year < actualCurrentYear || (year === actualCurrentYear && month < actualCurrentMonth)
       return isPast && !!getExistingReport(month, year)
     },
     [actualCurrentMonth, actualCurrentYear, getExistingReport],
   )
+  // Una transacción es de solo lectura si lo es su mes (para los resultados de otros meses al buscar).
+  const isTransactionLocked = useCallback((t: Transaction) => isDateLocked(t.date), [isDateLocked])
   // Solo el último informe se puede borrar (p. ej. si se cerró el mes sin querer).
   const latestReportId = sortReportsDesc(data.reports)[0]?.id ?? null
   const cumulativeBalances = useMemo(() => calculateCumulativeBalances(data.transactions), [data.transactions])
@@ -358,10 +356,10 @@ export default function HomePage() {
     setIsEventsOpen(false)
     window.setTimeout(() => document.getElementById("transactions-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50)
   }, [])
-  // El mes terminado sin informe más reciente, para el recordatorio de cierre.
-  const latestUnclosed = goalsSummary.unclosedMonths.at(-1) ?? null
+  // El mes terminado sin informe más ANTIGUO, para el recordatorio de cierre (3.18.2). Los meses se cierran
+  // en orden: el saldo de la compartida de cada uno parte del cierre anterior.
+  const nextToClose = goalsSummary.unclosedMonths[0] ?? null
   const recentEvolution = useMemo(() => lastMonths(evolutionPoints, new Date(), 6), [evolutionPoints])
-  const hasMoreTransactions = transactionsToShow < allTransactionsForSelectedMonth.length
 
   // Privacidad en pareja: si mi pareja me oculta sus transacciones individuales (mi rol, arriba).
   const isAmountHidden = useCallback(
@@ -483,28 +481,56 @@ export default function HomePage() {
   const openReportModal = (month: number, year: number) => {
     setMonthToCloseReport(month)
     setYearToCloseReport(year)
+    setPendingPlan(null)
     const pending = pendingAtClose(getTransactionsForMonth(month, year))
     if (pending.length > 0) setPendingToClose(pending)
     else setIsReportModalOpen(true)
   }
 
+  // A qué mes pasa lo que llega tarde: el primero sin cerrar (ver `nextOpenMonth`).
+  const pendingMoveTo = nextOpenMonth(monthToCloseReport, yearToCloseReport, (m, y) => Boolean(getExistingReport(m, y)))
+
   const handlePendingConfirm = (decisions: Record<string, PendingDecision>) => {
-    const plan = planPending(pendingToClose ?? [], decisions)
+    setPendingPlan(planPending(pendingToClose ?? [], decisions, pendingMoveTo))
+    setPendingToClose(null)
+    setIsReportModalOpen(true)
+  }
+
+  const applyPendingPlan = (plan: PendingPlan) => {
     if (plan.paid.length) setTransactionsPaid(plan.paid, true)
     for (const { id, date } of plan.moved) updateTransaction(id, { date })
     for (const id of plan.zeroed) updateTransaction(id, { amount: 0 })
     if (plan.zeroed.length) setTransactionsPaid(plan.zeroed, true)
     for (const id of plan.deleted) deleteTransaction(id)
-    setPendingToClose(null)
-    setIsReportModalOpen(true)
   }
+
+  const closeReportModal = () => {
+    setIsReportModalOpen(false)
+    setPendingPlan(null)
+  }
+
+  // Lo que ve la ventana de cierre: las transacciones con lo decidido ya aplicado.
+  const closingTransactions = useMemo(() => previewPending(data.transactions, pendingPlan), [data.transactions, pendingPlan])
+  const closingMonthTransactions = useMemo(
+    () => closingTransactions.filter((t) => t.date.startsWith(`${yearToCloseReport}-${String(monthToCloseReport).padStart(2, "0")}`)),
+    [closingTransactions, monthToCloseReport, yearToCloseReport],
+  )
 
   const handleOpenReportModalForCurrentMonth = () => openReportModal(actualCurrentMonth, actualCurrentYear)
 
-  // Recordatorio de cierre (3.4.1): abre el cierre del mes terminado sin informe más reciente.
+  // Recordatorio de cierre (3.4.1): abre el cierre del mes terminado sin informe más antiguo.
   const handleOpenReportModalForMonth = (month: number, year: number) => openReportModal(month, year)
 
   const handleOpenReportModalForSelectedMonth = () => openReportModal(selectedMonth, selectedYear)
+
+  // Cierres posteriores con compartida que aún se pueden actualizar (el mes anterior y el actual; los más
+  // antiguos son de solo lectura). Con actualizar esos basta: su saldo arrastra todo lo de antes.
+  const laterClosingsToUpdate = (month: number, year: number) =>
+    laterSharedClosings(data.reports, month, year).filter(
+      (r) =>
+        (r.month === previousMonth && r.year === previousYear) ||
+        (r.month === actualCurrentMonth && r.year === actualCurrentYear),
+    )
 
   const handleReportSubmission = (
     reportDataFromModal: Omit<
@@ -523,18 +549,27 @@ export default function HomePage() {
   ) => {
     const { month, year } = reportDataFromModal
     const existingReport = getExistingReport(month, year)
-    const previousSharedAdjustment = existingReport?.sharedAdjustment ?? 0
+    // Saldo de la compartida al acabar el mes, antes de este cierre (con el ajuste que ya tuviera).
+    const previousShared = addMoney(
+      sharedBalanceUntil(data.transactions, month, year).shared,
+      existingReport?.sharedAdjustment ?? 0,
+    )
+    if (pendingPlan) applyPendingPlan(pendingPlan)
     createOrUpdateReport(reportDataFromModal, adjustmentTransactionsToCreate, existingReport?.id)
-    setIsReportModalOpen(false)
-    // Si cambia el ajuste de la compartida, los cierres siguientes con compartida dejan de cuadrar.
-    const later = existingReport ? laterSharedClosings(data.reports, month, year) : []
-    if (later.length > 0 && !isZeroMoney(subtractMoney(reportDataFromModal.sharedAdjustment ?? 0, previousSharedAdjustment))) {
-      const next = later[0]
+    closeReportModal()
+    // Si cambia el saldo de la compartida, los cierres siguientes con compartida dejan de cuadrar. También
+    // al cerrar por primera vez un mes anterior a otro ya cerrado (3.18.2).
+    const { sharedRealMoney } = reportDataFromModal
+    const hasLater = laterSharedClosings(data.reports, month, year).length > 0
+    if (hasLater && sharedRealMoney !== undefined && !isZeroMoney(subtractMoney(sharedRealMoney, previousShared))) {
+      const next = laterClosingsToUpdate(month, year)[0]
       setFlash({
-        text: `Informe actualizado. Actualiza ahora el cierre de ${formatMonthYear(next.month, next.year)} para que la compartida vuelva a cuadrar.`,
+        text: next
+          ? `Informe guardado. Actualiza ahora el cierre de ${formatMonthYear(next.month, next.year)} para que la compartida vuelva a cuadrar.`
+          : "Informe guardado. La compartida volverá a cuadrar al cerrar el próximo mes con su saldo real.",
         tone: "warning",
       })
-    }
+    } else setFlash(null) // Si este era el cierre que pedía actualizar un aviso anterior, ya está hecho.
   }
 
   const handleViewReport = (report: MonthlyReport) => {
@@ -563,10 +598,6 @@ export default function HomePage() {
   const handleClearData = () => {
     replaceAllData({ transactions: [], reports: [], config: data.config, goals: [] })
   }
-
-  const handleLoadMoreTransactions = useCallback(() => {
-    setTransactionsToShow((prev) => prev + 5)
-  }, [])
 
   // Marca el mes real actual como "visto" en localStorage.
   const markCurrentMonthSeen = useCallback(() => {
@@ -815,6 +846,7 @@ export default function HomePage() {
                 session={session}
                 singleMode={data.config.singleMode}
                 onOpenAccount={() => setIsAccountModalOpen(true)}
+                hasUnsyncedChanges={hasUnsyncedChanges}
               />
             )}
           </div>
@@ -846,12 +878,12 @@ export default function HomePage() {
       ) : null}
 
       {/* Mes terminado sin cerrar: no cuenta para las metas (3.4.1). */}
-      {!isTourActive && latestUnclosed && (
+      {!isTourActive && nextToClose && (
         <ClosingReminder
-          month={latestUnclosed.month}
-          year={latestUnclosed.year}
-          olderCount={goalsSummary.unclosedMonths.length - 1}
-          onCloseMonth={() => handleOpenReportModalForMonth(latestUnclosed.month, latestUnclosed.year)}
+          month={nextToClose.month}
+          year={nextToClose.year}
+          newerCount={goalsSummary.unclosedMonths.length - 1}
+          onCloseMonth={() => handleOpenReportModalForMonth(nextToClose.month, nextToClose.year)}
         />
       )}
 
@@ -1045,9 +1077,6 @@ export default function HomePage() {
               selectedYear={selectedYear}
               onMonthChange={setSelectedMonth}
               onYearChange={setSelectedYear}
-              transactionsToShowCount={transactionsToShow}
-              onLoadMore={handleLoadMoreTransactions}
-              hasMore={hasMoreTransactions}
               singleMode={data.config.singleMode}
               locked={isSelectedMonthLocked}
               allTransactions={data.transactions}
@@ -1126,6 +1155,7 @@ export default function HomePage() {
         nameSuggestions={nameSuggestions}
         categories={categoriesOf(data.config)}
         minDate={minTransactionDate}
+        isDateLocked={isDateLocked}
         viewerRole={viewerRole}
         tagSuggestions={tagSuggestions}
       />
@@ -1134,6 +1164,7 @@ export default function HomePage() {
         isOpen={pendingToClose !== null}
         month={monthToCloseReport}
         year={yearToCloseReport}
+        moveTo={pendingMoveTo}
         pending={pendingToClose ?? []}
         onCancel={() => setPendingToClose(null)}
         onConfirm={handlePendingConfirm}
@@ -1143,17 +1174,17 @@ export default function HomePage() {
       {isReportModalOpen && (
         <MonthlyReportModalComponent
           isOpen={isReportModalOpen}
-          onClose={() => setIsReportModalOpen(false)}
+          onClose={closeReportModal}
           onSave={handleReportSubmission}
           month={monthToCloseReport}
           year={yearToCloseReport}
-          transactions={getTransactionsForMonth(monthToCloseReport, yearToCloseReport)}
+          transactions={closingMonthTransactions}
           person1Name={data.config.person1Name}
           person2Name={data.config.person2Name}
           existingReport={getExistingReport(monthToCloseReport, yearToCloseReport)}
           singleMode={data.config.singleMode}
-          allTransactions={data.transactions}
-          laterSharedReports={laterSharedClosings(data.reports, monthToCloseReport, yearToCloseReport)}
+          allTransactions={closingTransactions}
+          laterSharedReports={laterClosingsToUpdate(monthToCloseReport, yearToCloseReport)}
         />
       )}
 
