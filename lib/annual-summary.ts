@@ -108,7 +108,12 @@ export function annualSummary(transactions: Transaction[], config: AppConfig, ye
 
 /** Importe con coma decimal y sin símbolo (lo que Excel en español reconoce como número). */
 const csvAmount = (value: number) => value.toFixed(2).replace(".", ",")
-const csvCell = (value: string) => (/[;"\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value)
+/** Un nombre que empieza como una fórmula ("=1+1") lleva un apóstrofo delante: Excel lo lee como texto (3.19.0). */
+const csvText = (value: string) => (/^[=+\-@\t\r]/.test(value) ? `'${value}` : value)
+const csvCell = (value: string) => {
+  const text = csvText(value)
+  return /[;"\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
 const csvRow = (cells: (string | number)[]) => cells.map((c) => (typeof c === "number" ? csvAmount(c) : csvCell(c))).join(";")
 
 /**
