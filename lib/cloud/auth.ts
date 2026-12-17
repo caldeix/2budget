@@ -248,10 +248,12 @@ export async function unlinkGoogle(user: User): Promise<void> {
  * @function clearLocalCloudCacheAndReload
  * @description Cierra Firestore, borra su caché y la clave del hogar guardada en el
  *              dispositivo, y recarga la app. Así, tras cerrar sesión, ni los datos (cifrados) ni
- *              la clave para leerlos quedan en este navegador.
+ *              la clave para leerlos quedan en este navegador. Tampoco los restos de la sesión (3.22.0):
+ *              cambios de configuración pendientes (cifrados), el último error, avisos cerrados y vistas.
  */
 async function clearLocalCloudCacheAndReload(services: FirebaseServices): Promise<void> {
   await clearVaultCache()
+  clearSessionLeftovers()
   try {
     await terminate(services.db)
     await clearIndexedDbPersistence(services.db)
@@ -259,6 +261,28 @@ async function clearLocalCloudCacheAndReload(services: FirebaseServices): Promis
     console.error("Error clearing Firestore cache:", error)
   }
   window.location.reload()
+}
+
+/** Claves del navegador que son de la sesión en la nube; las del modo local, el tema y los avisos del sistema se quedan. */
+const SESSION_KEY_PREFIXES = [
+  "2budget:pending-config:",
+  "2budget:trends-dismissed:",
+  "2budget:account-prompt:",
+  "2budget:last-error",
+  "2budget:budgets-view",
+  "2budget:evolution-view",
+]
+
+function clearSessionLeftovers(): void {
+  try {
+    for (const key of Object.keys(localStorage)) {
+      const isOwnTour = key.startsWith("2budget:tour-done:") && key !== "2budget:tour-done:local"
+      if (isOwnTour || SESSION_KEY_PREFIXES.some((prefix) => key.startsWith(prefix))) localStorage.removeItem(key)
+    }
+    sessionStorage.clear()
+  } catch {
+    // Sin almacenamiento no hay nada que borrar.
+  }
 }
 
 /** Lo que se espera, al cerrar sesión, a que se suban los últimos cambios. */
