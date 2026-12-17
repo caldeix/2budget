@@ -51,12 +51,12 @@ export function FlashMessage({ flash, onClose }: { flash: Flash | null; onClose:
               flash.action?.onClick()
               onClose()
             }}
-            className="shrink-0 -my-2 px-2 py-2 text-sm font-semibold underline underline-offset-2"
+            className="shrink-0 -my-3 px-2 py-3 text-sm font-semibold underline underline-offset-2"
           >
             {flash.action.label}
           </button>
         )}
-        <button type="button" onClick={onClose} aria-label="Cerrar el aviso" className="shrink-0 opacity-70 hover:opacity-100">
+        <button type="button" onClick={onClose} aria-label="Cerrar el aviso" className="shrink-0 p-3.5 -m-3.5 opacity-70 hover:opacity-100">
           <X className="h-4 w-4" />
         </button>
       </div>

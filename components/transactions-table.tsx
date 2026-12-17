@@ -599,7 +599,7 @@ export function TransactionsTable({
                 <span className="text-muted-foreground">Evento:</span>
                 <span className="inline-flex items-center gap-1 rounded-full bg-secondary/15 px-3 py-1 font-medium text-secondary">
                   {tagFilter}
-                  <button type="button" onClick={() => onTagFilterChange(null)} aria-label="Quitar el filtro del evento" className="ml-1 hover:opacity-70">
+                  <button type="button" onClick={() => onTagFilterChange(null)} aria-label="Quitar el filtro del evento" className="-my-3 -mr-3 p-3 hover:opacity-70">
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </span>
@@ -657,7 +657,7 @@ export function TransactionsTable({
                 type="button"
                 onClick={() => setIsMoreFiltersOpen((open) => !open)}
                 aria-expanded={isMoreFiltersOpen}
-                className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline"
+                className="inline-flex items-center gap-2 -my-3 py-3 text-sm font-medium text-primary hover:underline"
               >
                 <SlidersHorizontal className="h-4 w-4" />
                 {isMoreFiltersOpen ? "Menos filtros" : "Más filtros"}
@@ -667,7 +667,7 @@ export function TransactionsTable({
                 <button
                   type="button"
                   onClick={() => setAdvancedFilters(EMPTY_ADVANCED_FILTERS)}
-                  className="text-sm text-muted-foreground hover:text-foreground"
+                  className="-my-3 py-3 text-sm text-muted-foreground hover:text-foreground"
                 >
                   Quitar fechas e importes
                 </button>

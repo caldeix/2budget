@@ -75,7 +75,7 @@ function TagChip({ tag, onClick }: { tag: string; onClick: (tag: string) => void
     <button
       type="button"
       onClick={() => onClick(tag)}
-      className="inline-flex items-center gap-1 rounded-full bg-secondary/15 px-2 py-0.5 text-xs font-medium text-secondary hover:bg-secondary/25 whitespace-nowrap"
+      className="relative inline-flex items-center gap-1 rounded-full bg-secondary/15 px-2 py-0.5 text-xs before:absolute before:-inset-x-1 before:-inset-y-3 before:content-[''] sm:before:hidden font-medium text-secondary hover:bg-secondary/25 whitespace-nowrap"
       aria-label={`Ver todo lo de ${tag}`}
       title="Ver todo lo de este evento"
     >
