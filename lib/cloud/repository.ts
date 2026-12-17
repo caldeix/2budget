@@ -788,6 +788,8 @@ async function commitArchivePlan(db: Firestore, hid: string, dek: CryptoKey, pla
  * @description Crea un hogar con el usuario como único miembro (Persona 1): genera la clave del
  *              hogar, la envuelve con su contraseña maestra y sube los datos iniciales cifrados
  *              (vacíos o los que había en este dispositivo).
+ * @param onCreated - Recibe el código de recuperación en cuanto el hogar existe, antes de subir los datos
+ *        (3.21.0): si la subida falla, el código ya se ha enseñado. Antes solo llegaba al terminar bien.
  * @returns El id del hogar y el código de recuperación (para mostrarlo una sola vez).
  */
 export async function createHousehold(
@@ -796,6 +798,7 @@ export async function createHousehold(
   email: string,
   initial: AppData,
   masterPassword: string,
+  onCreated?: (recoveryCode: string) => void,
 ): Promise<{ householdId: string; recoveryCode: string }> {
   const hid = doc(collection(db, "households")).id
   const dek = await generateDek()
@@ -822,6 +825,7 @@ export async function createHousehold(
   batch.set(recoveryRef(db, hid, uid), recovery.wrapped)
   batch.set(userRef(db, uid), { householdId: hid, ...masterCheckFields() }, { merge: true })
   await batch.commit()
+  onCreated?.(recovery.code)
 
   // 2. Los datos, cifrados y en lotes (pueden ser cientos de transacciones).
   const empty: AppData = { transactions: [], reports: [], config: initial.config, version: initial.version }
