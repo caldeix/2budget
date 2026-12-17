@@ -569,7 +569,7 @@ export default function HomePage() {
           : "Informe guardado. La compartida volverá a cuadrar al cerrar el próximo mes con su saldo real.",
         tone: "warning",
       })
-    }
+    } else setFlash(null) // Si este era el cierre que pedía actualizar un aviso anterior, ya está hecho.
   }
 
   const handleViewReport = (report: MonthlyReport) => {
