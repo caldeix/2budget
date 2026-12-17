@@ -950,8 +950,8 @@ export default function HomePage() {
       {/* Con cuenta: cómo instalarla en iPhone (Safari no lo ofrece solo). */}
       {cloudTarget && !isTourActive && <IosInstallNotice />}
 
-      {/* Abajo, margen para que el footer fijo no tape el final de la página. */}
-      <div className="max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-8 pb-24">
+      {/* En pantallas anchas, margen para que el pie fijo no tape el final; en las demás, el pie va detrás. */}
+      <div className="max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-8 pb-8 wide:pb-24">
         <SummaryCards
           totalIncome={calculations.totalIncome}
           totalExpenses={calculations.totalExpenses}
@@ -1156,7 +1156,6 @@ export default function HomePage() {
         onSettings={() => setIsSettingsModal(true)}
         onCategories={() => setIsCategoriesOpen(true)}
         onHelp={() => setIsDocumentationModalOpen(true)}
-        isTourActive={isTourActive}
       />
 
       <ConfirmCopyModal

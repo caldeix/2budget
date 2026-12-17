@@ -10,6 +10,8 @@ const config: Config = {
   darkMode: ["class"],
   theme: {
     extend: {
+      // Con margen a los lados del contenido (1536 px): los botones principales flotan ahí (ver `FloatingActions`).
+      screens: { wide: "1680px" },
       // `text-primary` usa un dorado más oscuro en el tema claro (ver `--primary-text`); los fondos y
       // bordes `primary` siguen con el dorado de siempre.
       textColor: {

@@ -1,15 +1,15 @@
 /**
  * @file components/floating-actions.tsx
- * @description Botones flotantes de la pantalla principal (3.1.1: separados de `app/page.tsx`).
- *              En móvil solo se ven "+" y el menú, que despliega el resto (así no tapan el
- *              contenido); en PC se ven todos, con "+" arriba, y al pasar el ratón (o con el foco del
- *              teclado) cada uno se alarga y enseña su nombre al lado del icono (3.8.0).
+ * @description Botones principales de la app (3.1.1: separados de `app/page.tsx`).
+ *              En móvil, tableta y portátil van en una barra abajo, con su nombre debajo (3.20.0): sueltos
+ *              a la izquierda tapaban cifras y botones. En pantallas muy anchas (`wide`) hay margen de
+ *              sobra y flotan ahí; al pasar el ratón (o con el foco del teclado) cada uno se alarga y
+ *              enseña su nombre al lado del icono (3.8.0).
  */
 
 "use client"
 
-import { useEffect, useState } from "react"
-import { Plus, Settings, Info, Copy, MoreVertical, X, Tags } from "lucide-react"
+import { Plus, Settings, Info, Copy, Tags } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { cn } from "@/lib/utils"
@@ -25,86 +25,79 @@ interface FloatingActionsProps {
   /** Abre las categorías (3.8.0: antes estaban dentro de Configuración). */
   onCategories: () => void
   onHelp: () => void
-  /** Al empezar el tour, el menú del móvil se cierra (el tour parte siempre del mismo estado). */
-  isTourActive: boolean
 }
 
-/** Botón redondo que en PC, al pasar el ratón o con el foco, se alarga con su nombre. */
-const FAB = "group shadow-lg w-10 justify-start px-3 sm:hover:w-auto sm:hover:px-4 sm:focus-visible:w-auto sm:focus-visible:px-4"
+/** En la barra de abajo: icono y nombre, uno encima de otro, sin fondo. */
+const IN_BAR =
+  "max-wide:h-12 max-wide:w-auto max-wide:min-w-0 max-wide:flex-1 max-wide:flex-col max-wide:justify-center max-wide:gap-0.5 max-wide:px-0.5 max-wide:rounded-lg max-wide:shadow-none"
+const PLAIN_IN_BAR = "max-wide:border-transparent max-wide:bg-transparent max-wide:text-foreground"
+/** Suelto (`wide`): botón redondo que, al pasar el ratón o con el foco, se alarga con su nombre. */
+const FAB = cn(
+  "group shadow-lg w-10 justify-start px-3 wide:hover:w-auto wide:hover:px-4 wide:focus-visible:w-auto wide:focus-visible:px-4",
+  IN_BAR,
+)
 
-/** Nombre del botón, visible solo al alargarse (para los lectores de pantalla va en `aria-label`). */
-function FabLabel({ children }: { children: string }) {
+/** Nombre del botón: corto en la barra; suelto, el completo y solo al alargarse. Los lectores leen `aria-label`. */
+function FabLabel({ children, short }: { children: string; short: string }) {
   return (
-    <span aria-hidden className="hidden sm:group-hover:inline sm:group-focus-visible:inline whitespace-nowrap">
-      {children}
-    </span>
+    <>
+      <span aria-hidden className="wide:hidden max-w-full truncate text-[11px] leading-none">
+        {short}
+      </span>
+      <span aria-hidden className="hidden wide:group-hover:inline wide:group-focus-visible:inline whitespace-nowrap">
+        {children}
+      </span>
+    </>
   )
 }
 
-export function FloatingActions({ onAdd, onCopy, copyDisabled, copyTitle, onSettings, onCategories, onHelp, isTourActive }: FloatingActionsProps) {
-  const [isMenuOpen, setIsMenuOpen] = useState(false)
-  useEffect(() => {
-    if (isTourActive) setIsMenuOpen(false)
-  }, [isTourActive])
-  // Cada acción del menú lo cierra (en móvil).
-  const fromMenu = (action: () => void) => () => {
-    setIsMenuOpen(false)
-    action()
-  }
-
+export function FloatingActions({ onAdd, onCopy, copyDisabled, copyTitle, onSettings, onCategories, onHelp }: FloatingActionsProps) {
   return (
-    <div className="mb-8 fixed bottom-6 left-6 flex flex-col items-start gap-3 z-50">
-      <Button onClick={onAdd} variant="secondary" size="icon" className={cn(FAB, "order-2 sm:order-1")} data-tour="fab-add" aria-label="Nueva transacción">
-        <Plus className="h-5 w-5 shrink-0" />
-        <FabLabel>Nueva transacción</FabLabel>
-      </Button>
+    // `data-bottom-bar`: con la barra, el pie deja de estar fijo (ver `globals.css`).
+    <nav
+      data-bottom-bar
+      aria-label="Acciones"
+      className="fixed z-50 inset-x-0 bottom-0 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] wide:inset-x-auto wide:left-6 wide:bottom-14 wide:border-0 wide:bg-transparent wide:p-0"
+    >
+      <div className="mx-auto flex max-w-xl items-center gap-1 px-2 py-1.5 wide:flex-col wide:items-start wide:gap-3 wide:p-0">
+        <Button onClick={onAdd} variant="secondary" size="icon" className={FAB} data-tour="fab-add" aria-label="Nueva transacción">
+          <Plus className="h-5 w-5 shrink-0" />
+          <FabLabel short="Añadir">Nueva transacción</FabLabel>
+        </Button>
 
-      <div className={cn("flex-col items-start gap-3 order-1 sm:order-2 sm:flex", isMenuOpen ? "flex" : "hidden")}>
         <Button
-          onClick={fromMenu(onCopy)}
+          onClick={onCopy}
           variant={copyDisabled ? "outline" : "destructive"}
           size="icon"
-          className={cn(FAB, !copyDisabled ? "hover:bg-red-600" : "opacity-50 cursor-not-allowed")}
+          className={cn(FAB, PLAIN_IN_BAR, copyDisabled && "opacity-50 cursor-not-allowed")}
           disabled={copyDisabled}
           data-tour="fab-copy"
           title={copyTitle}
           aria-label={copyTitle}
         >
           <Copy className="h-5 w-5 shrink-0" />
-          <FabLabel>Copiar del mes anterior</FabLabel>
+          <FabLabel short="Copiar">Copiar del mes anterior</FabLabel>
         </Button>
 
-        <div data-tour="fab-theme" className="flex">
-          <ThemeToggle className={FAB} label="Cambiar tema" />
+        <div data-tour="fab-theme" className="flex max-wide:min-w-0 max-wide:flex-1">
+          <ThemeToggle className={cn(FAB, PLAIN_IN_BAR)} label={<FabLabel short="Tema">Cambiar tema</FabLabel>} />
         </div>
 
-        <Button onClick={fromMenu(onSettings)} variant="outline" size="icon" className={FAB} data-tour="fab-settings" aria-label="Configuración">
+        <Button onClick={onSettings} variant="outline" size="icon" className={cn(FAB, PLAIN_IN_BAR)} data-tour="fab-settings" aria-label="Configuración">
           <Settings className="h-4 w-4 shrink-0" />
-          <FabLabel>Configuración</FabLabel>
+          <FabLabel short="Ajustes">Configuración</FabLabel>
         </Button>
 
-        <Button onClick={fromMenu(onCategories)} variant="outline" size="icon" className={FAB} data-tour="fab-categories" aria-label="Categorías">
+        <Button onClick={onCategories} variant="outline" size="icon" className={cn(FAB, PLAIN_IN_BAR)} data-tour="fab-categories" aria-label="Categorías">
           <Tags className="h-4 w-4 shrink-0" />
-          <FabLabel>Categorías</FabLabel>
+          <FabLabel short="Categorías">Categorías</FabLabel>
         </Button>
 
-        <Button onClick={fromMenu(onHelp)} variant="outline" size="icon" className={FAB} data-tour="fab-info" aria-label="Ayuda">
+        <Button onClick={onHelp} variant="outline" size="icon" className={cn(FAB, PLAIN_IN_BAR)} data-tour="fab-info" aria-label="Ayuda">
           <Info className="h-4 w-4 shrink-0" />
-          <FabLabel>Ayuda</FabLabel>
+          <FabLabel short="Ayuda">Ayuda</FabLabel>
         </Button>
       </div>
-
-      <Button
-        onClick={() => setIsMenuOpen((open) => !open)}
-        variant="outline"
-        size="icon"
-        className="shadow-lg order-3 sm:hidden"
-        aria-expanded={isMenuOpen}
-        data-tour="fab-menu"
-      >
-        {isMenuOpen ? <X className="h-4 w-4" /> : <MoreVertical className="h-4 w-4" />}
-        <span className="sr-only">{isMenuOpen ? "Cerrar menú" : "Más opciones"}</span>
-      </Button>
-    </div>
+    </nav>
   )
 }

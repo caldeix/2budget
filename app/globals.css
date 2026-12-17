@@ -160,6 +160,15 @@
   transition: none !important;
 }
 
+/* Con la barra de botones abajo (ver `FloatingActions`), el pie va al final de la página y no fijo: los
+   dos a la vez se comían la pantalla del móvil. El margen deja sitio a la barra. */
+@media (max-width: 1679.98px) {
+  body:has([data-bottom-bar]) > footer {
+    position: static;
+    margin-bottom: calc(3.75rem + env(safe-area-inset-bottom));
+  }
+}
+
 /* Aparición sin movimiento: el elemento ya está en su sitio y solo pasa de opacidad 0 a 1. */
 @keyframes fade-in-place {
   from {
