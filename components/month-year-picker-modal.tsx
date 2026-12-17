@@ -8,7 +8,7 @@
 
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Modal } from "@/components/ui/modal" // Componente base del modal.
 import { MonthYearSelector } from "@/components/month-year-selector" // Componente selector de mes/año.
 import { Button } from "@/components/ui/button" // Componente de botón.
@@ -52,6 +52,13 @@ export function MonthYearPickerModal({
   const [tempMonth, setTempMonth] = useState(selectedMonth)
   // Estado temporal para el año seleccionado dentro del modal.
   const [tempYear, setTempYear] = useState(selectedYear)
+
+  // Al abrir, parte siempre del mes que se está viendo (3.18.2): antes se quedaba en el de la primera vez.
+  useEffect(() => {
+    if (!isOpen) return
+    setTempMonth(selectedMonth)
+    setTempYear(selectedYear)
+  }, [isOpen, selectedMonth, selectedYear])
 
   /**
    * @function handleApply
