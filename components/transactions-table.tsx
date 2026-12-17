@@ -586,6 +586,7 @@ export function TransactionsTable({
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder="Buscar transacciones..."
+                aria-label="Buscar transacciones por nombre"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="pl-10 w-full bg-input text-foreground border-border"
@@ -598,7 +599,7 @@ export function TransactionsTable({
                 <span className="text-muted-foreground">Evento:</span>
                 <span className="inline-flex items-center gap-1 rounded-full bg-secondary/15 px-3 py-1 font-medium text-secondary">
                   {tagFilter}
-                  <button type="button" onClick={() => onTagFilterChange(null)} aria-label="Quitar el filtro del evento" className="ml-1 hover:opacity-70">
+                  <button type="button" onClick={() => onTagFilterChange(null)} aria-label="Quitar el filtro del evento" className="-my-3 -mr-3 p-3 hover:opacity-70">
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </span>
@@ -611,6 +612,7 @@ export function TransactionsTable({
               <select
                 value={filterType}
                 onChange={(e) => setFilterType(e.target.value as any)}
+                aria-label="Filtrar por tipo"
                 className="w-full px-3 py-2 border border-input rounded-md focus:outline-none focus:ring-2 focus:ring-primary bg-input text-foreground"
               >
                 <option value="all">Todos los tipos</option>
@@ -624,6 +626,7 @@ export function TransactionsTable({
               <select
                 value={filterCategory}
                 onChange={(e) => setFilterCategory(e.target.value as any)}
+                aria-label="Filtrar por categoría"
                 className="w-full px-3 py-2 border border-input rounded-md focus:outline-none focus:ring-2 focus:ring-primary bg-input text-foreground"
               >
                 <option value="all">Todas las categorías</option>
@@ -654,7 +657,7 @@ export function TransactionsTable({
                 type="button"
                 onClick={() => setIsMoreFiltersOpen((open) => !open)}
                 aria-expanded={isMoreFiltersOpen}
-                className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline"
+                className="inline-flex items-center gap-2 -my-3 py-3 text-sm font-medium text-primary hover:underline"
               >
                 <SlidersHorizontal className="h-4 w-4" />
                 {isMoreFiltersOpen ? "Menos filtros" : "Más filtros"}
@@ -664,7 +667,7 @@ export function TransactionsTable({
                 <button
                   type="button"
                   onClick={() => setAdvancedFilters(EMPTY_ADVANCED_FILTERS)}
-                  className="text-sm text-muted-foreground hover:text-foreground"
+                  className="-my-3 py-3 text-sm text-muted-foreground hover:text-foreground"
                 >
                   Quitar fechas e importes
                 </button>

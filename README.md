@@ -9,7 +9,7 @@
 [![Autor: caldeix](https://img.shields.io/badge/autor-caldeix-181717?logo=github&logoColor=white)](https://github.com/caldeix)
 [![© 2026 Caldeix](https://img.shields.io/badge/%C2%A9_2026-Caldeix-D4AF37)](LICENSE)
 
-![Version](https://img.shields.io/badge/Version-3.19.0-gold.svg)
+![Version](https://img.shields.io/badge/Version-3.20.0-gold.svg)
 ![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=next.js&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
@@ -56,6 +56,18 @@ Sin servidor propio: la web es estática (GitHub Pages) y los datos se guardan e
 ---
 
 ## Changelog
+
+### v3.20.0 — Más cómoda en el móvil y más legible
+
+- **Botones abajo, en una barra** — En móvil, tableta y portátil, añadir, copiar, tema, ajustes, categorías y ayuda van en una barra fija abajo, con su nombre debajo: ya no tapan cifras ni botones y no hay que abrir el menú ⋮. En pantallas muy anchas siguen flotando a la izquierda
+- **Saltar el tour** — El tour de bienvenida tiene «Saltar»; se puede repetir desde la Ayuda
+- **Más legible** — Más contraste en los importes en verde y rojo, los textos grises, los gastos no computables, las etiquetas de evento, el aviso del emulador y los botones de borrar
+- **Lista en el móvil** — Un nombre largo se parte en varias líneas y el reparto va en su propia línea: ya no se pisan ni ensanchan la pantalla
+- **Gráficos** — El circular se ve aunque haya una sola categoría, y la línea del ahorro usa la misma escala que las barras (con ahorro negativo, el eje baja del 0)
+- **Lectores de pantalla** — Los errores de los formularios se leen en cuanto aparecen, y el buscador y los filtros tienen nombre
+- Zonas de pulsar más grandes en el móvil (puntos del carrusel, cerrar avisos y ventanas, quitar filtros)
+- La app abre antes: las ventanas que no hacen falta al entrar se descargan después, cuando ya se ve la página
+- SemVer: 3.19.0 → 3.20.0 (MINOR)
 
 ### v3.19.0 — Nada se pierde por descuido
 

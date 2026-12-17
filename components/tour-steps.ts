@@ -184,25 +184,25 @@ export function getTourSteps({ person1Name, person2Name, singleMode, cloud, isDe
         (singleMode ? "" : " (y en la compartida, un ajuste a medias)") +
         ", para que las cuentas cuadren, y se guarda el informe. El mes queda cerrado; si hace falta, el del mes anterior se puede actualizar.",
     },
-    // ---- Botones flotantes y cuenta
-    isDesktop && {
+    // ---- Botones principales y cuenta
+    {
       target: "fab-copy",
       title: singleMode ? "Copiar fijos e ingresos" : "Copiar fijos, ingresos y aportaciones",
       text: singleMode
         ? "Copia los gastos fijos y los ingresos del mes anterior al que estás viendo. Antes puedes revisar los importes uno a uno."
         : "Copia los gastos fijos, los ingresos y las aportaciones del mes anterior al que estás viendo. Antes puedes revisar los importes uno a uno.",
     },
-    isDesktop && {
+    {
       target: "fab-theme",
       title: "Modo claro u oscuro",
       text: "Cambia el aspecto de la app; se recuerda.",
     },
-    isDesktop && {
+    {
       target: "fab-settings",
       title: "Configuración",
       text: "Nombres, modo individual y las copias de seguridad (exportar e importar).",
     },
-    isDesktop && {
+    {
       target: "fab-categories",
       title: "Categorías",
       text: "La lista de categorías de gastos e ingresos: añade, renombra o quita las que quieras.",
@@ -214,19 +214,11 @@ export function getTourSteps({ person1Name, person2Name, singleMode, cloud, isDe
         ? "Tu cuenta y tu espacio en la nube: los datos se guardan cifrados y se sincronizan entre tus dispositivos."
         : "Tu cuenta y vuestro hogar: los datos se guardan cifrados en la nube y se sincronizan entre vuestros dispositivos. Aquí también puedes ocultar a tu pareja el importe de tus transacciones individuales.",
     },
-    isDesktop
-      ? {
-          target: "fab-info",
-          title: "Ayuda",
-          text: "Si tienes dudas, aquí está todo explicado y puedes repetir este tour. Y si quieres la app en el móvil como una app más, instálala desde el menú del navegador. ¡Ya puedes empezar!",
-        }
-      : {
-          target: "fab-menu",
-          title: "Más opciones",
-          text:
-            (singleMode ? "Aquí están copiar fijos e ingresos" : "Aquí están copiar fijos, ingresos y aportaciones") +
-            ", el modo claro u oscuro, la configuración, las categorías y la ayuda. Desde el menú del navegador puedes instalar 2Budget como una app más. ¡Ya puedes empezar!",
-        },
+    {
+      target: "fab-info",
+      title: "Ayuda",
+      text: "Si tienes dudas, aquí está todo explicado y puedes repetir este tour. Y si quieres la app en el móvil como una app más, instálala desde el menú del navegador. ¡Ya puedes empezar!",
+    },
   ]
   return steps.filter((step): step is TourStep => step !== false)
 }

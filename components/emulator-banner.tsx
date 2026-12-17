@@ -15,7 +15,7 @@ export function EmulatorBanner({ onCreateAccount }: { onCreateAccount: () => voi
     <div role="status" className="sticky top-0 z-40 border-b border-amber-200 bg-amber-50">
       {/* En el móvil, una sola línea y el texto corto: la franja no debe comerse la pantalla. */}
       <div className="max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 py-1.5 sm:py-2 flex items-center justify-between sm:justify-center gap-3 sm:gap-4">
-        <p className="flex items-center gap-2 text-xs sm:text-sm text-amber-800 min-w-0">
+        <p className="flex items-center gap-2 text-xs sm:text-sm text-amber-700 min-w-0">
           <FlaskConical className="h-4 w-4 shrink-0" />
           <span className="sm:hidden">
             <strong>Emulador:</strong> datos de mentira, no se guarda nada.

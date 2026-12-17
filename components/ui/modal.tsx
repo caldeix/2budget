@@ -144,7 +144,7 @@ export function Modal({ isOpen, onClose, title, children, size = "md", dismissib
         </DialogPrimitive.Title>
         {dismissible && (
           <DialogPrimitive.Close
-            className="p-2 hover:bg-muted rounded-full transition-colors"
+            className="p-3 -m-1 hover:bg-muted rounded-full transition-colors"
             aria-label="Cerrar" // Etiqueta para accesibilidad.
           >
             <X className="w-5 h-5" /> {/* Icono de cierre. */}

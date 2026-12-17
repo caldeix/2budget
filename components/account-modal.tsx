@@ -15,6 +15,7 @@ import type React from "react"
 import { useState } from "react"
 import { Modal } from "@/components/ui/modal"
 import { Button } from "@/components/ui/button"
+import { FormError } from "@/components/ui/form-error"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { AuthForm } from "@/components/auth-form"
@@ -379,7 +380,7 @@ function AccountSettings({
         </form>
       )}
 
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      <FormError message={error} />
 
       {panel === "none" && (
         <div className="grid grid-cols-1 gap-3">

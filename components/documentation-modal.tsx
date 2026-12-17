@@ -180,11 +180,11 @@ export function DocumentationModal({ isOpen, onClose, person1Name, person2Name, 
                   mes es de solo lectura (ver Informes).
                 </li>
               </ul>
-              <Subtitle>Botones flotantes</Subtitle>
+              <Subtitle>Botones principales</Subtitle>
               <p>
-                Abajo a la izquierda: <strong className="text-secondary">+</strong> para añadir una transacción, copiar
-                gastos fijos e ingresos, modo claro u oscuro, Configuración y esta ayuda. En el móvil, todos menos el «+»
-                van dentro del botón <strong>⋮</strong>.
+                En la barra de abajo: añadir una transacción, copiar los gastos fijos e ingresos del mes anterior, modo
+                claro u oscuro, Configuración, Categorías y esta ayuda. En pantallas muy anchas están abajo a la izquierda y
+                enseñan su nombre al pasar el ratón.
               </p>
             </AccordionContent>
           </AccordionItem>
@@ -400,9 +400,6 @@ export function DocumentationModal({ isOpen, onClose, person1Name, person2Name, 
                   izquierda). Es la lista que sale al añadir una transacción, en orden alfabético: renombra en la propia
                   fila, quita con la papelera o añade una nueva (de gasto o de ingreso). Al quitar una, sus transacciones
                   pasan a «Sin categoría». Los cambios se aplican al pulsar «Guardar categorías».
-                </li>
-                <li>
-                  En el ordenador, al pasar el ratón por los botones de abajo a la izquierda, cada uno muestra su nombre.
                 </li>
                 <li>
                   <strong>Exportar datos:</strong> descarga una copia en JSON, sin cifrar, con todas las transacciones,

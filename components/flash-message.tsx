@@ -37,7 +37,7 @@ export function FlashMessage({ flash, onClose }: { flash: Flash | null; onClose:
     error: "border-red-200 bg-red-50 text-red-700",
   }[flash.tone]
   return (
-    <div data-keep-modal className="fixed inset-x-0 bottom-4 z-[70] flex justify-center px-4 pointer-events-none">
+    <div data-keep-modal className="fixed inset-x-0 bottom-20 wide:bottom-4 z-[70] flex justify-center px-4 pointer-events-none">
       <div
         role={isError ? "alert" : "status"}
         className={`pointer-events-auto flex max-w-md items-start gap-3 rounded-2xl border p-4 shadow-lg ${toneClass}`}
@@ -51,12 +51,12 @@ export function FlashMessage({ flash, onClose }: { flash: Flash | null; onClose:
               flash.action?.onClick()
               onClose()
             }}
-            className="shrink-0 -my-2 px-2 py-2 text-sm font-semibold underline underline-offset-2"
+            className="shrink-0 -my-3 px-2 py-3 text-sm font-semibold underline underline-offset-2"
           >
             {flash.action.label}
           </button>
         )}
-        <button type="button" onClick={onClose} aria-label="Cerrar el aviso" className="shrink-0 opacity-70 hover:opacity-100">
+        <button type="button" onClick={onClose} aria-label="Cerrar el aviso" className="shrink-0 p-3.5 -m-3.5 opacity-70 hover:opacity-100">
           <X className="h-4 w-4" />
         </button>
       </div>

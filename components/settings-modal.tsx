@@ -247,7 +247,7 @@ export function SettingsModal({
               )}
             </div>
             <p className="text-sm text-muted-foreground">
-              Las categorías se configuran en su propio botón, en los botones flotantes de abajo a la izquierda.
+              Las categorías se configuran en su propio botón, «Categorías», junto al de Configuración.
             </p>
 
             <Button onClick={handleSaveConfig} className="w-full">
