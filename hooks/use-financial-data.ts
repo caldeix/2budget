@@ -59,7 +59,8 @@ export interface CloudTarget {
  * @returns {object} Un objeto que contiene el estado de los datos y funciones para modificarlos.
  * @property {AppData} data - El objeto `AppData` actual que contiene transacciones, informes y configuración.
  * @property {boolean} isLoading - Indica si los datos aún se están cargando (inicialmente `true`).
- * @property {(transaction: TransactionFormData) => void} addTransaction - Añade una nueva transacción.
+ * @property {(transaction: TransactionFormData, id?: string) => void} addTransaction - Añade una nueva transacción
+ *           (con `id`, ese identificador; si ya existe, no hace nada).
  * @property {(id: string, updates: Partial<Transaction>) => void} updateTransaction - Actualiza una transacción existente.
  * @property {(id: string) => void} deleteTransaction - Elimina una transacción por su ID.
  * @property {(transaction: Transaction) => void} restoreTransaction - Deshace el borrado de una transacción.
@@ -311,12 +312,14 @@ export function useFinancialData(
    *              Utiliza `useCallback` para memorizar la función y evitar recrearla en cada render.
    * @param {TransactionFormData} transaction - Los datos de la nueva transacción desde el formulario.
    */
-  const addTransaction = useCallback((transaction: TransactionFormData) => {
+  const addTransaction = useCallback((transaction: TransactionFormData, id?: string) => {
     commit((prevData) => {
+      // Un identificador fijo (copias del mes, 3.21.0) que ya está: la transacción ya existe.
+      if (id !== undefined && prevData.transactions.some((t) => t.id === id)) return prevData
       // Crea un nuevo objeto de transacción con un ID y fecha de creación.
       const newTransaction: Transaction = {
         ...transaction,
-        id: generateId(), // Genera un ID único.
+        id: id ?? generateId(), // Genera un ID único.
         amount: roundMoney(transaction.amount), // Ningún importe entra con más de 2 decimales.
         createdAt: new Date().toISOString(), // Fecha de creación en formato ISO.
         nonComputable: transaction.nonComputable || false, // Asegura que siempre tenga un valor booleano

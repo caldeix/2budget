@@ -11,6 +11,10 @@
  *
  *              Uno a uno (3.18.2): los fijos y los ingresos se comparan también por nombre. Antes, con un
  *              solo gasto fijo en el mes (apuntado a mano o pasado del anterior) no se copiaba ningún otro.
+ *
+ *              Identificador fijo (3.21.0): la copia de un movimiento a un mes tiene siempre el mismo
+ *              (`copyIdFor`). Si las dos personas copian a la vez, o una sin conexión, las dos escriben el
+ *              mismo documento en vez de sumar dos juegos de fijos.
  */
 
 "use client"
@@ -50,12 +54,33 @@ interface UseCopyPreviousMonthOptions {
   /** Transacciones del mes seleccionado. */
   monthTransactions: Transaction[]
   getTransactionsForMonth: (month: number, year: number) => Transaction[]
-  addTransaction: (transaction: TransactionFormData) => void
+  addTransaction: (transaction: TransactionFormData, id?: string) => void
   onFlash: (flash: Flash) => void
   /** Si la pareja oculta el importe: esas transacciones no se copian, las copia ella. */
   isAmountHidden?: (t: Transaction) => boolean
   /** Mi rol en el hogar (`null` sin hogar en la nube): para saber qué falta de lo mío. */
   viewer?: Person | null
+}
+
+/**
+ * Identificador de la copia de una transacción a un mes: siempre el mismo para el mismo origen y mes.
+ * Dos resúmenes de 53 bits (cyrb53) con semillas distintas; con el prefijo no choca con los aleatorios.
+ */
+export function copyIdFor(sourceId: string, year: number, month: number): string {
+  const text = `${sourceId}>${year}-${String(month).padStart(2, "0")}`
+  const hash = (seed: number) => {
+    let h1 = 0xdeadbeef ^ seed
+    let h2 = 0x41c6ce57 ^ seed
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i)
+      h1 = Math.imul(h1 ^ c, 2654435761)
+      h2 = Math.imul(h2 ^ c, 1597334677)
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36).padStart(11, "0")
+  }
+  return `copy-${hash(1)}${hash(2)}`
 }
 
 /** Lo que se copia, solo lo que hay y en su número: «2 gastos fijos y 1 ingreso» (3.19.0). */
@@ -157,7 +182,7 @@ export function useCopyPreviousMonth({
           nonComputable: transaction.nonComputable,
           // La copia conserva la categoría de la original (antes quedaba en "Sin categoría").
           categoryId: transaction.categoryId,
-        })
+        }, copyIdFor(transaction.id, selectedYear, selectedMonth))
       })
 
       const expenseCount = transactionsToCopy.filter(isFixedExpense).length
