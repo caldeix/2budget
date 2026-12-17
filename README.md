@@ -55,6 +55,40 @@ Sin servidor propio: la web es estática (GitHub Pages) y los datos se guardan e
 
 ---
 
+## Arrancar el proyecto
+
+Hace falta **Node.js 22** (el mismo que usa el despliegue).
+
+```bash
+npm ci          # instala las dependencias tal como están en package-lock.json
+npm run dev     # http://localhost:3000
+```
+
+**Configuración.** Copia `.env.example` como `.env.local` y rellena los valores de la app web de Firebase.
+Sin ellos, la app arranca **en modo local**: sin cuenta, con los datos solo en el navegador. Para probar
+cambios sin tocar datos reales, deja las variables vacías o usa «Probar el emulador (datos de ejemplo)» en
+la pantalla de inicio de sesión, que trabaja en memoria y no guarda nada.
+
+**Compilar.** `npm run build` genera la web estática en `out/` y, después, `scripts/csp-hashes.mjs` pone en
+la política de contenido (CSP) el hash de cada script en línea. No compiles con `npm run dev` en marcha:
+los dos usan la carpeta `.next`. Los tipos se revisan con `npx tsc --noEmit`.
+
+**Publicar.**
+- Cada push a la rama `production` despliega en GitHub Pages (`.github/workflows/deploy.yml`). La
+  configuración de Firebase va en los secrets del repositorio.
+- Las reglas de Firestore (`firestore.rules`) **no** se despliegan solas: se publican a mano, después de
+  que la versión de la app que las necesita ya esté en producción.
+
+**Dónde está cada cosa.**
+- `app/`: la página.
+- `components/`: ventanas y tarjetas.
+- `hooks/`: estado y flujos, por ejemplo los datos y el cierre de mes.
+- `lib/`: cálculos sin pantalla (dinero, cierres, presupuestos, metas…).
+- `lib/cloud/`: Firebase, cifrado y sincronización.
+- `firestore.rules`: quién puede leer y escribir cada cosa en la nube.
+
+---
+
 ## Changelog
 
 ### v3.22.0 — Hogar e invitaciones bajo control
