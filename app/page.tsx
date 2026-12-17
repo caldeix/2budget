@@ -22,7 +22,7 @@ import {
 import { countPerson2OpenTransactions } from "@/lib/single-mode"
 import { isClosingAdjustment, isPayable } from "@/lib/aggregations"
 import { isHiddenFromViewer, partnerOf, type Person } from "@/lib/privacy"
-import { laterSharedClosings } from "@/lib/shared-account"
+import { laterSharedClosings, sharedBalanceUntil } from "@/lib/shared-account"
 import { addMoney, isZeroMoney, subtractMoney } from "@/lib/money"
 import { categoriesOf, categoryNameOf, normalizeName } from "@/lib/categories"
 import { CategorySpreadModal } from "@/components/category-spread-modal"
@@ -352,8 +352,9 @@ export default function HomePage() {
     setIsEventsOpen(false)
     window.setTimeout(() => document.getElementById("transactions-list")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50)
   }, [])
-  // El mes terminado sin informe más reciente, para el recordatorio de cierre.
-  const latestUnclosed = goalsSummary.unclosedMonths.at(-1) ?? null
+  // El mes terminado sin informe más ANTIGUO, para el recordatorio de cierre (3.18.2). Los meses se cierran
+  // en orden: el saldo de la compartida de cada uno parte del cierre anterior.
+  const nextToClose = goalsSummary.unclosedMonths[0] ?? null
   const recentEvolution = useMemo(() => lastMonths(evolutionPoints, new Date(), 6), [evolutionPoints])
 
   // Privacidad en pareja: si mi pareja me oculta sus transacciones individuales (mi rol, arriba).
@@ -494,10 +495,19 @@ export default function HomePage() {
 
   const handleOpenReportModalForCurrentMonth = () => openReportModal(actualCurrentMonth, actualCurrentYear)
 
-  // Recordatorio de cierre (3.4.1): abre el cierre del mes terminado sin informe más reciente.
+  // Recordatorio de cierre (3.4.1): abre el cierre del mes terminado sin informe más antiguo.
   const handleOpenReportModalForMonth = (month: number, year: number) => openReportModal(month, year)
 
   const handleOpenReportModalForSelectedMonth = () => openReportModal(selectedMonth, selectedYear)
+
+  // Cierres posteriores con compartida que aún se pueden actualizar (el mes anterior y el actual; los más
+  // antiguos son de solo lectura). Con actualizar esos basta: su saldo arrastra todo lo de antes.
+  const laterClosingsToUpdate = (month: number, year: number) =>
+    laterSharedClosings(data.reports, month, year).filter(
+      (r) =>
+        (r.month === previousMonth && r.year === previousYear) ||
+        (r.month === actualCurrentMonth && r.year === actualCurrentYear),
+    )
 
   const handleReportSubmission = (
     reportDataFromModal: Omit<
@@ -516,15 +526,23 @@ export default function HomePage() {
   ) => {
     const { month, year } = reportDataFromModal
     const existingReport = getExistingReport(month, year)
-    const previousSharedAdjustment = existingReport?.sharedAdjustment ?? 0
+    // Saldo de la compartida al acabar el mes, antes de este cierre (con el ajuste que ya tuviera).
+    const previousShared = addMoney(
+      sharedBalanceUntil(data.transactions, month, year).shared,
+      existingReport?.sharedAdjustment ?? 0,
+    )
     createOrUpdateReport(reportDataFromModal, adjustmentTransactionsToCreate, existingReport?.id)
     setIsReportModalOpen(false)
-    // Si cambia el ajuste de la compartida, los cierres siguientes con compartida dejan de cuadrar.
-    const later = existingReport ? laterSharedClosings(data.reports, month, year) : []
-    if (later.length > 0 && !isZeroMoney(subtractMoney(reportDataFromModal.sharedAdjustment ?? 0, previousSharedAdjustment))) {
-      const next = later[0]
+    // Si cambia el saldo de la compartida, los cierres siguientes con compartida dejan de cuadrar. También
+    // al cerrar por primera vez un mes anterior a otro ya cerrado (3.18.2).
+    const { sharedRealMoney } = reportDataFromModal
+    const hasLater = laterSharedClosings(data.reports, month, year).length > 0
+    if (hasLater && sharedRealMoney !== undefined && !isZeroMoney(subtractMoney(sharedRealMoney, previousShared))) {
+      const next = laterClosingsToUpdate(month, year)[0]
       setFlash({
-        text: `Informe actualizado. Actualiza ahora el cierre de ${formatMonthYear(next.month, next.year)} para que la compartida vuelva a cuadrar.`,
+        text: next
+          ? `Informe guardado. Actualiza ahora el cierre de ${formatMonthYear(next.month, next.year)} para que la compartida vuelva a cuadrar.`
+          : "Informe guardado. La compartida volverá a cuadrar al cerrar el próximo mes con su saldo real.",
         tone: "warning",
       })
     }
@@ -835,12 +853,12 @@ export default function HomePage() {
       ) : null}
 
       {/* Mes terminado sin cerrar: no cuenta para las metas (3.4.1). */}
-      {!isTourActive && latestUnclosed && (
+      {!isTourActive && nextToClose && (
         <ClosingReminder
-          month={latestUnclosed.month}
-          year={latestUnclosed.year}
-          olderCount={goalsSummary.unclosedMonths.length - 1}
-          onCloseMonth={() => handleOpenReportModalForMonth(latestUnclosed.month, latestUnclosed.year)}
+          month={nextToClose.month}
+          year={nextToClose.year}
+          newerCount={goalsSummary.unclosedMonths.length - 1}
+          onCloseMonth={() => handleOpenReportModalForMonth(nextToClose.month, nextToClose.year)}
         />
       )}
 
@@ -1139,7 +1157,7 @@ export default function HomePage() {
           existingReport={getExistingReport(monthToCloseReport, yearToCloseReport)}
           singleMode={data.config.singleMode}
           allTransactions={data.transactions}
-          laterSharedReports={laterSharedClosings(data.reports, monthToCloseReport, yearToCloseReport)}
+          laterSharedReports={laterClosingsToUpdate(monthToCloseReport, yearToCloseReport)}
         />
       )}
 
