@@ -1,7 +1,7 @@
 /**
  * @file components/cloud-status.tsx
- * @description Botón de la cuenta en la cabecera (nube verde = sincronizado, nube tachada =
- *              solo en este dispositivo) y, sin hogar en la nube, un aviso amarillo que explica
+ * @description Botón de la cuenta en la cabecera (nube verde = sincronizado, nube ámbar con flecha =
+ *              cambios sin subir, nube tachada = solo en este dispositivo) y, sin hogar en la nube, un aviso amarillo que explica
  *              por qué los datos solo están en el dispositivo y lleva a resolverlo.
  *              El aviso se abre al pasar el ratón (ordenador) o al tocarlo (móvil y tablet). El
  *              hover solo cuenta con ratón real: en táctil, el toque también genera eventos de
@@ -15,15 +15,17 @@ import { useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import type { CloudSession } from "@/hooks/use-cloud-session"
-import { AlertTriangle, Cloud, CloudOff } from "lucide-react"
+import { AlertTriangle, Cloud, CloudOff, CloudUpload } from "lucide-react"
 
 interface CloudStatusProps {
   session: CloudSession
   singleMode?: boolean
   onOpenAccount: () => void
+  /** Hay cambios que aún no se han subido (p. ej. sin conexión). */
+  hasUnsyncedChanges?: boolean
 }
 
-export function CloudStatus({ session, singleMode, onOpenAccount }: CloudStatusProps) {
+export function CloudStatus({ session, singleMode, onOpenAccount, hasUnsyncedChanges = false }: CloudStatusProps) {
   const [isWarningOpen, setIsWarningOpen] = useState(false)
   // Al pasar del icono al mensaje hay un hueco: el cierre por hover espera un instante.
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -47,6 +49,12 @@ export function CloudStatus({ session, singleMode, onOpenAccount }: CloudStatusP
           : "Tus datos solo están en este dispositivo. Crea tu hogar en la nube (o únete al de tu pareja) para tenerlos a salvo y compartirlos.",
         action: singleMode ? "Crear mi espacio" : "Crear o unirme a un hogar",
       }
+
+  const statusText = !householdId
+    ? "Solo en este dispositivo"
+    : hasUnsyncedChanges
+      ? "Cambios sin subir: se enviarán al volver la conexión"
+      : "Sincronizado en la nube"
 
   return (
     <div data-tour="account" className="absolute right-0 flex items-center gap-1">
@@ -89,9 +97,15 @@ export function CloudStatus({ session, singleMode, onOpenAccount }: CloudStatusP
         size="sm"
         onClick={onOpenAccount}
         className="flex items-center gap-2"
-        title={householdId ? "Sincronizado en la nube" : "Solo en este dispositivo"}
+        title={statusText}
       >
-        {householdId ? <Cloud className="h-4 w-4 text-green-600" /> : <CloudOff className="h-4 w-4 text-muted-foreground" />}
+        {!householdId ? (
+          <CloudOff className="h-4 w-4 text-muted-foreground" />
+        ) : hasUnsyncedChanges ? (
+          <CloudUpload className="h-4 w-4 text-amber-500" />
+        ) : (
+          <Cloud className="h-4 w-4 text-green-600" />
+        )}
         <span className="hidden sm:inline max-w-[180px] truncate">{user?.email ?? "Entrar"}</span>
       </Button>
     </div>

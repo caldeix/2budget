@@ -29,6 +29,7 @@ import { clearIndexedDbPersistence, terminate } from "firebase/firestore"
 import type { FirebaseServices } from "@/lib/cloud/firebase"
 import { deleteUserProfile, leaveHousehold, setPendingEmail } from "@/lib/cloud/repository"
 import { clearVaultCache } from "@/lib/cloud/vault-cache"
+import { allWritesSynced, UnsyncedChangesError } from "@/lib/cloud/pending-writes"
 import { clearAllData } from "@/lib/storage"
 import { getGoogleLinkState, setGoogleLinkState } from "@/lib/cloud/google-link"
 
@@ -260,12 +261,25 @@ async function clearLocalCloudCacheAndReload(services: FirebaseServices): Promis
   window.location.reload()
 }
 
+/** Lo que se espera, al cerrar sesión, a que se suban los últimos cambios. */
+const SIGN_OUT_SYNC_TIMEOUT_MS = 5000
+
 /**
  * @function signOut
  * @description Cierra la sesión y borra la caché de la nube de este dispositivo. Con
  *              `clearLocalData`, borra también la copia del modo local (sin cifrar), si la había.
+ *
+ *              La caché guarda también los cambios hechos sin conexión que aún no se han subido. Si
+ *              queda alguno, no cierra y lanza `UnsyncedChangesError` (3.18.2), salvo con
+ *              `discardUnsynced`.
  */
-export async function signOut(services: FirebaseServices, options: { clearLocalData?: boolean } = {}): Promise<void> {
+export async function signOut(
+  services: FirebaseServices,
+  options: { clearLocalData?: boolean; discardUnsynced?: boolean } = {},
+): Promise<void> {
+  if (!options.discardUnsynced && !(await allWritesSynced(services.db, SIGN_OUT_SYNC_TIMEOUT_MS))) {
+    throw new UnsyncedChangesError()
+  }
   await firebaseSignOut(services.auth)
   if (options.clearLocalData) clearAllData()
   await clearLocalCloudCacheAndReload(services)

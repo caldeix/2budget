@@ -139,6 +139,7 @@ export default function HomePage() {
     moveToGoal,
     householdInfo,
     syncError,
+    hasUnsyncedChanges,
     loadError,
   } = useFinancialDataContext(cloudTarget, tourData, emulatorData)
   // La app exige cuenta verificada (si la build trae Firebase): hasta entonces no hay datos que usar.
@@ -845,6 +846,7 @@ export default function HomePage() {
                 session={session}
                 singleMode={data.config.singleMode}
                 onOpenAccount={() => setIsAccountModalOpen(true)}
+                hasUnsyncedChanges={hasUnsyncedChanges}
               />
             )}
           </div>
