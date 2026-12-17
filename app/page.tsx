@@ -653,6 +653,28 @@ export default function HomePage() {
     finishReconcile()
   }
 
+  // La app puede pasar días abierta en el móvil (3.19.0): al volver a ella, si ha cambiado el mes, se pasa
+  // al nuevo (si se estaba viendo el que era el actual) y se vuelve a ofrecer lo del mes que termina.
+  const knownMonthRef = useRef({ month: actualCurrentMonth, year: actualCurrentYear })
+  const [monthChanges, setMonthChanges] = useState(0)
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState !== "visible") return
+      const known = knownMonthRef.current
+      const now = { month: getCurrentMonth(), year: getCurrentYear() }
+      if (now.month === known.month && now.year === known.year) return
+      knownMonthRef.current = now
+      if (selectedMonth === known.month && selectedYear === known.year) {
+        setSelectedMonth(now.month)
+        setSelectedYear(now.year)
+      }
+      hasCheckedMonthChange.current = false
+      setMonthChanges((count) => count + 1)
+    }
+    document.addEventListener("visibilitychange", handleVisibility)
+    return () => document.removeEventListener("visibilitychange", handleVisibility)
+  }, [selectedMonth, selectedYear])
+
   // Detección de cambio de mes real: al abrir la app en un mes de calendario nuevo,
   // ofrece reconciliar (marcar pagados) los gastos del mes que se acaba de cerrar.
   // Espera a que los datos estén cargados: en la nube llegan después del primer render.
@@ -660,6 +682,8 @@ export default function HomePage() {
   useEffect(() => {
     // En el emulador no se pregunta por los pagos del mes anterior (ni se apunta el mes visto).
     if (isLoading || isEmulator || hasCheckedMonthChange.current) return
+    // Con otra ventana abierta no se interrumpe: se preguntará la próxima vez que se abra la app.
+    if (monthChanges > 0 && isAnyModalOpen) return
     hasCheckedMonthChange.current = true
 
     const now = new Date()
@@ -687,9 +711,9 @@ export default function HomePage() {
         setLastSeenMonth(currentKey)
       }
     }
-    // Se ejecuta una sola vez, cuando terminan de cargar los datos.
+    // Se ejecuta cuando terminan de cargar los datos y si cambia el mes con la app abierta.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLoading])
+  }, [isLoading, monthChanges])
 
   // --- Tour de bienvenida ---
   // Se muestra una sola vez por usuario: queda marcado en su perfil (en todos sus dispositivos)
