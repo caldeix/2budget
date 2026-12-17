@@ -50,6 +50,7 @@ service cloud.firestore {
         && after.roles.diff(before.roles).affectedKeys().hasOnly([request.auth.uid])
         && after.roles[request.auth.uid] == freeRole(before)
         && after.memberEmails.diff(before.memberEmails).affectedKeys().hasOnly([request.auth.uid])
+        && isEmail(after.memberEmails[request.auth.uid])
         && invite.householdId == hid
         && invite.expiresAt > request.time
         // La invitación se gasta en la misma escritura (3.0.3): no se puede reutilizar.
@@ -69,13 +70,18 @@ service cloud.firestore {
           // configuración hay que decir de qué revisión se parte (3.1.1): si en el servidor ya hay
           // otra (la pareja la cambió antes), se rechaza y la app la vuelve a aplicar encima.
           (changed.hasOnly(['enc', 'minAppVersion', 'rev', 'prevRev'])
+            && isEnc(after.enc)
+            && (!changed.hasAny(['minAppVersion'])
+              || (after.minAppVersion is string && after.minAppVersion.matches('[0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3}')))
             && (!changed.hasAny(['enc', 'rev', 'prevRev'])
               || (after.rev is string
+                && after.rev.size() <= 64
                 && after.rev != before.get('rev', '')
                 && after.prevRev == before.get('rev', ''))))
           // Su propio email.
           || (changed.hasOnly(['memberEmails'])
-            && after.memberEmails.diff(before.memberEmails).affectedKeys().hasOnly([request.auth.uid]))
+            && after.memberEmails.diff(before.memberEmails).affectedKeys().hasOnly([request.auth.uid])
+            && isEmail(after.memberEmails[request.auth.uid]))
           // Salir: se quita a sí mismo, con su rol y su email; el otro miembro se queda.
           || (changed.hasOnly(['members', 'roles', 'memberEmails'])
             && before.members.size() == 2
@@ -84,6 +90,13 @@ service cloud.firestore {
             && !(request.auth.uid in after.roles)
             && after.memberEmails.diff(before.memberEmails).affectedKeys().hasOnly([request.auth.uid])
             && !(request.auth.uid in after.memberEmails))
+          // Quitar a la pareja (3.22.0): se queda solo quien lo hace, con su rol y su email de antes.
+          || (changed.hasOnly(['members', 'roles', 'memberEmails'])
+            && before.members.size() == 2
+            && after.members == [request.auth.uid]
+            && after.roles.keys().hasOnly([request.auth.uid])
+            && after.roles[request.auth.uid] == before.roles[request.auth.uid]
+            && after.memberEmails.keys().hasOnly([request.auth.uid]))
         );
     }
 
@@ -102,14 +115,40 @@ service cloud.firestore {
     function isRevisionedDoc() {
       let data = request.resource.data;
       return data.keys().hasOnly(['enc', 'rev', 'prevRev'])
-        && data.enc is string
-        && data.enc.size() < 1000000
-        && (!('rev' in data) || (data.rev is string && data.prevRev is string));
+        && isEnc(data.enc)
+        && (!('rev' in data) || (data.rev is string && data.rev.size() <= 64 && data.prevRev is string && data.prevRev.size() <= 64));
     }
 
     function followsRev() {
       return !('rev' in resource.data)
         || request.resource.data.get('prevRev', null) == resource.data.rev;
+    }
+
+    // Tipos y tamaños (3.22.0): antes algunos campos aceptaban cualquier cosa, y un miembro podía, p. ej.,
+    // poner una versión mínima imposible y bloquear la app a la otra persona.
+    function isEmail(value) {
+      return value is string && value.size() <= 320;
+    }
+
+    function isEnc(value) {
+      return value is string && value.size() < 1000000;
+    }
+
+    // Clave del hogar envuelta (ver `WrappedKey` en lib/cloud/crypto.ts).
+    function isWrappedKey() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['salt', 'iv', 'wrappedKey', 'iterations'])
+        && data.salt is string && data.salt.size() < 200
+        && data.iv is string && data.iv.size() < 200
+        && data.wrappedKey is string && data.wrappedKey.size() < 1000
+        && data.iterations is int && data.iterations >= 10000 && data.iterations <= 10000000;
+    }
+
+    // Quien escribe es miembro y `memberId` deja de serlo en esta misma escritura (quitar a la pareja).
+    function removedNow(hid, memberId) {
+      return isMember(hid)
+        && memberId in householdData(hid).members
+        && !(memberId in getAfter(/databases/$(database)/documents/households/$(hid)).data.members);
     }
 
     // Perfil: solo su dueño.
@@ -125,7 +164,10 @@ service cloud.firestore {
         && request.resource.data.members == [request.auth.uid]
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.keys().hasOnly(['members', 'roles', 'memberEmails', 'enc', 'cryptoVersion', 'createdBy', 'createdAt'])
-        && request.resource.data.enc is string;
+        && request.resource.data.roles == { (request.auth.uid): 'person1' }
+        && request.resource.data.memberEmails.keys().hasOnly([request.auth.uid])
+        && isEmail(request.resource.data.memberEmails[request.auth.uid])
+        && isEnc(request.resource.data.enc);
 
       // Un miembro solo cambia lo que permite `isMemberUpdate` (datos cifrados, su email o salir).
       // Un no miembro solo puede unirse con invitación.
@@ -153,25 +195,28 @@ service cloud.firestore {
         allow update: if isMember(hid) && isRevisionedDoc() && followsRev();
       }
 
-      // Clave del hogar envuelta con la contraseña maestra de cada miembro: solo la suya.
+      // Clave del hogar envuelta con la contraseña maestra de cada miembro: solo la suya. La de quien
+      // deja de ser miembro la puede borrar el que se queda, en la misma escritura (3.22.0).
       match /keys/{memberId} {
         allow read: if request.auth.uid == memberId && isMember(hid);
-        allow create, update: if request.auth.uid == memberId && isMemberAfter(hid);
-        allow delete: if request.auth.uid == memberId && isMember(hid);
+        allow create, update: if request.auth.uid == memberId && isMemberAfter(hid) && isWrappedKey();
+        allow delete: if (request.auth.uid == memberId && isMember(hid)) || removedNow(hid, memberId);
       }
 
       // Clave del hogar envuelta con el código de recuperación de cada miembro: solo la suya.
       match /recovery/{memberId} {
         allow read: if request.auth.uid == memberId && isMember(hid);
-        allow create, update: if request.auth.uid == memberId && isMemberAfter(hid);
-        allow delete: if request.auth.uid == memberId && isMember(hid);
+        allow create, update: if request.auth.uid == memberId && isMemberAfter(hid) && isWrappedKey();
+        allow delete: if (request.auth.uid == memberId && isMember(hid)) || removedNow(hid, memberId);
       }
     }
 
-    // Invitaciones: se leen por código (sin poder listarlas) y las crea un miembro del hogar, con
+    // Invitaciones: se leen por código (un miembro lista las de su hogar) y las crea un miembro del hogar, con
     // caducidad de 48 horas como mucho. Las borra un miembro, o quien se une en la misma escritura.
     match /invites/{code} {
       allow get: if signedIn();
+      // Las de su hogar, para verlas y anularlas (3.22.0). Sin el secreto, que no se guarda, no sirven.
+      allow list: if signedIn() && isMember(resource.data.householdId);
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(['householdId', 'createdBy', 'expiresAt', 'salt', 'iv', 'wrappedKey', 'iterations'])
         && request.resource.data.createdBy == request.auth.uid

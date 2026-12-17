@@ -10,10 +10,9 @@ on:
   # Permite lanzarlo a mano desde la pestaña Actions.
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+# Sin permisos por defecto (3.22.0): cada trabajo pide solo los suyos. Compilar solo lee el código;
+# publicar en Pages es lo único que escribe.
+permissions: {}
 
 # Un único despliegue a la vez; no se cancela uno que ya está en marcha.
 concurrency:
@@ -23,6 +22,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -56,6 +57,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

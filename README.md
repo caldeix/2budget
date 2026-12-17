@@ -9,7 +9,7 @@
 [![Autor: caldeix](https://img.shields.io/badge/autor-caldeix-181717?logo=github&logoColor=white)](https://github.com/caldeix)
 [![© 2026 Caldeix](https://img.shields.io/badge/%C2%A9_2026-Caldeix-D4AF37)](LICENSE)
 
-![Version](https://img.shields.io/badge/Version-3.21.0-gold.svg)
+![Version](https://img.shields.io/badge/Version-3.22.0-gold.svg)
 ![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=next.js&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
@@ -56,6 +56,17 @@ Sin servidor propio: la web es estática (GitHub Pages) y los datos se guardan e
 ---
 
 ## Changelog
+
+### v3.22.0 — Hogar e invitaciones bajo control
+
+- **Invitaciones a la vista** — En Cuenta › Tu hogar se ven los códigos de invitación sin usar, con su caducidad, y se pueden anular: un código enviado por error deja de servir
+- **Quitar a la pareja del hogar** — Un miembro puede sacar al otro (pensado para una ruptura): deja de ver los datos desde ese momento y se borran sus copias de la clave. Quien ha salido puede soltar el hogar desde su cuenta
+- **Salir siendo el último** — Exige conexión, y la clave se borra en el último paso junto con el hogar: si algo falla a medias, el hogar sigue abriéndose y se puede repetir
+- **Reglas más estrictas** — La versión mínima, los emails y las claves tienen tipo y tamaño limitados (antes un miembro podía bloquear la app a la otra persona)
+- **Seguridad del navegador** — La CSP solo deja ejecutar los scripts en línea propios de la app (por su hash), la app no se enseña dentro de otra web y, al cerrar sesión, se borran los restos de la sesión
+- El despliegue da a cada trabajo solo los permisos que necesita
+- Las invitaciones, quitar a la pareja y los límites nuevos necesitan publicar las reglas de Firestore de esta versión, después de que la app esté en producción
+- SemVer: 3.21.0 → 3.22.0 (MINOR)
 
 ### v3.21.0 — Sincronización sin pisarse
 

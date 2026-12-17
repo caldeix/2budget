@@ -42,7 +42,9 @@ export const viewport: Viewport = {
  * Limita de dónde se cargan scripts, marcos e imágenes y, sobre todo, A DÓNDE se pueden enviar datos
  * (`connect-src`): aunque un script ajeno llegara a ejecutarse, no podría mandar los datos descifrados
  * a otro sitio. Firebase (Auth, Firestore, App Check) va por *.googleapis.com y reCAPTCHA Enterprise por
- * google.com y gstatic.com. Next exporta scripts y estilos en línea, de ahí 'unsafe-inline'.
+ * google.com y gstatic.com. Next exporta scripts y estilos en línea: tras compilar, `scripts/csp-hashes.mjs`
+ * añade el hash de cada script en línea de la página (3.22.0), y con hashes el navegador ignora
+ * 'unsafe-inline' para los scripts (se deja para navegadores muy antiguos). Los estilos siguen en línea.
  * Solo en producción: el modo desarrollo de Next necesita `eval`.
  */
 const CONTENT_SECURITY_POLICY = [
@@ -60,8 +62,12 @@ const CONTENT_SECURITY_POLICY = [
   "form-action 'self'",
 ].join("; ")
 
-/** Script de tema que se ejecuta antes de pintar la página (ver el `<head>`). */
-const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem('theme');var d=t?t==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.classList.toggle('dark',d);document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.setAttribute('content',d?'${THEME_COLORS.dark}':'${THEME_COLORS.light}')})}catch(e){}})()`
+/**
+ * Script de tema que se ejecuta antes de pintar la página (ver el `<head>`). Antes de nada, si la app
+ * está dentro de un marco de otra web, no se enseña (3.22.0): GitHub Pages no deja enviar la cabecera
+ * que lo impide, y así nadie puede ponerla debajo de su página para que se pulse sin saberlo.
+ */
+const THEME_SCRIPT = `(function(){if(window.top!==window.self){document.documentElement.style.display='none';return}try{var t=localStorage.getItem('theme');var d=t?t==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.classList.toggle('dark',d);document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.setAttribute('content',d?'${THEME_COLORS.dark}':'${THEME_COLORS.light}')})}catch(e){}})()`
 
 export default function RootLayout({
   children,
