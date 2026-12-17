@@ -48,7 +48,9 @@ import {
   archivedMonthsOf,
   fromStored,
   planArchiving,
+  reportMonth,
   toStored,
+  transactionMonth,
   type ArchivePlan,
   type StoredReport,
 } from "@/lib/cloud/archive"
@@ -694,16 +696,16 @@ async function diffToOps(
   hid: string,
   dek: CryptoKey,
   diff: AppDataDiff,
-): Promise<{ ops: BatchOp[]; updates: BatchOp[] }> {
+): Promise<{ ops: BatchOp[]; updates: { op: BatchOp; transaction: Transaction; enc: string }[] }> {
   const ops: BatchOp[] = []
-  const updates: BatchOp[] = []
+  const updates: { op: BatchOp; transaction: Transaction; enc: string }[] = []
   for (const t of diff.transactionsToSet) {
     const enc = await encryptJson(dek, t, context.transaction(t.id))
     ops.push((batch) => batch.set(doc(transactionsCol(db, hid), t.id), { enc }))
   }
   for (const t of diff.transactionsToUpdate) {
     const enc = await encryptJson(dek, t, context.transaction(t.id))
-    updates.push((batch) => batch.update(doc(transactionsCol(db, hid), t.id), { enc }))
+    updates.push({ op: (batch) => batch.update(doc(transactionsCol(db, hid), t.id), { enc }), transaction: t, enc })
   }
   for (const id of diff.transactionIdsToDelete) ops.push((batch) => batch.delete(doc(transactionsCol(db, hid), id)))
   for (const r of diff.reportsToSet) {
@@ -750,14 +752,40 @@ export async function writeChanges(
     commits.push(batch.commit())
   }
   // Cada edición en su lote: si la pareja borró esa transacción, solo falla esa (y no reaparece).
-  for (const op of updates) {
+  for (const { op, transaction, enc } of updates) {
     const batch = writeBatch(db)
     op(batch)
-    commits.push(batch.commit().catch((error) => {
+    commits.push(batch.commit().catch(async (error) => {
       if (errorCode(error) !== "not-found") throw error
+      // 3.21.0: si no está porque su mes se archivó entre tanto (otro dispositivo, o esta edición se hizo
+      // sin conexión), la edición vuelve como documento suelto: al leer gana al archivo y la siguiente
+      // apertura la mete dentro (ver `lib/cloud/archive.ts`). Antes se perdía sin aviso.
+      if (await isInArchive(db, hid, dek, transaction)) {
+        await setDoc(doc(transactionsCol(db, hid), transaction.id), { enc })
+      }
     }))
   }
   return { acknowledged: Promise.all(commits).then(() => undefined), changed: true }
+}
+
+/**
+ * @function isInArchive
+ * @description Si la transacción está dentro del archivo de su mes en el servidor (y no borrada).
+ *              Solo se mira cuando una edición no encuentra su documento, que es raro: lee los informes.
+ */
+async function isInArchive(db: Firestore, hid: string, dek: CryptoKey, t: Transaction): Promise<boolean> {
+  const snap = await getDocs(reportsCol(db, hid))
+  for (const d of snap.docs) {
+    const raw = d.data() as { enc?: string }
+    if (typeof raw.enc !== "string") continue
+    try {
+      const report = await decryptJson<StoredReport>(dek, raw.enc, context.report(d.id))
+      if (reportMonth(report) === transactionMonth(t)) return Boolean(report.archive?.some((a) => a.id === t.id))
+    } catch {
+      // Un informe ilegible no decide nada: se mira el siguiente.
+    }
+  }
+  return false
 }
 
 /**
