@@ -604,7 +604,13 @@ export default function HomePage() {
     }
     const hadData = hasAppData(data)
     if (hadData) downloadAppData(data, "antes-de-importar")
-    replaceAllData(imported.data)
+    // En un hogar, lo que cada persona oculta lo decide ella: un archivo no lo cambia (3.19.0).
+    const config = { ...imported.data.config }
+    if (cloudTarget) {
+      if (data.config.hideIndividualFromPartner) config.hideIndividualFromPartner = data.config.hideIndividualFromPartner
+      else delete config.hideIndividualFromPartner
+    }
+    replaceAllData({ ...imported.data, config })
     setFlash({
       text: hadData ? "Datos importados. Se ha descargado una copia de los anteriores." : "Datos importados.",
       tone: "success",
