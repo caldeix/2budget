@@ -26,6 +26,8 @@ import {
   deleteField,
   doc,
   getDoc,
+  getDocFromServer,
+  getDocsFromServer,
   increment,
   getDocs,
   onSnapshot,
@@ -1154,7 +1156,12 @@ export async function joinHousehold(
  *              el último miembro, borra el hogar y todos sus datos.
  */
 export async function leaveHousehold(db: Firestore, hid: string, uid: string): Promise<void> {
-  const snap = await getDoc(householdRef(db, hid))
+  // Con el servidor (3.22.0): sin conexión, la caché podría decir que se es el único miembro y borrar
+  // a medias. Sin red, `getDocFromServer` falla y no se toca nada.
+  const snap = await getDocFromServer(householdRef(db, hid)).catch((error) => {
+    if (errorCode(error) === "unavailable") throw new HouseholdError("Necesitas conexión para salir.")
+    throw error
+  })
   const members: string[] = snap.exists() ? (snap.data().members ?? []) : []
 
   if (members.length > 1) {
@@ -1173,22 +1180,26 @@ export async function leaveHousehold(db: Firestore, hid: string, uid: string): P
   }
 
   if (snap.exists()) {
-    // Último miembro: primero los datos y su clave (las reglas comprueban que aún es miembro)
-    // y luego el hogar.
+    // Último miembro: primero los datos (las reglas comprueban que aún es miembro). La clave va en el
+    // último lote, con el hogar (3.22.0): si algo falla antes, el hogar sigue abriéndose con la
+    // contraseña de siempre y salir se puede repetir, que borra lo que quede.
     const [transactions, reports, goalDocs] = await Promise.all([
-      getDocs(transactionsCol(db, hid)),
-      getDocs(reportsCol(db, hid)),
+      getDocsFromServer(transactionsCol(db, hid)),
+      getDocsFromServer(reportsCol(db, hid)),
       // Sin las reglas de la 3.3.0 no se pueden leer: no hay metas que borrar.
-      getDocs(goalsCol(db, hid)).catch(() => null),
+      getDocsFromServer(goalsCol(db, hid)).catch(() => null),
     ])
-    await commitInChunks(db, [
-      ...[...transactions.docs, ...reports.docs, ...(goalDocs?.docs ?? [])].map((d) => (batch: WriteBatch) => batch.delete(d.ref)),
-      (batch: WriteBatch) => batch.delete(keyRef(db, hid, uid)),
-      (batch: WriteBatch) => batch.delete(recoveryRef(db, hid, uid)),
-    ])
+    await commitInChunks(
+      db,
+      [...transactions.docs, ...reports.docs, ...(goalDocs?.docs ?? [])].map((d) => (batch: WriteBatch) => batch.delete(d.ref)),
+    )
   }
   const batch = writeBatch(db)
-  if (snap.exists()) batch.delete(householdRef(db, hid))
+  if (snap.exists()) {
+    batch.delete(keyRef(db, hid, uid))
+    batch.delete(recoveryRef(db, hid, uid))
+    batch.delete(householdRef(db, hid))
+  }
   batch.set(userRef(db, uid), { householdId: null }, { merge: true })
   await batch.commit()
 }
