@@ -47,7 +47,8 @@ export function sortCategories(categories: Category[]): Category[] {
 
 /** Las categorías de la configuración (o las iniciales si aún no tiene), en orden alfabético. */
 export function categoriesOf(config: AppConfig): Category[] {
-  return sortCategories(config.categories ?? DEFAULT_CATEGORIES)
+  // `isArray` y no `??`: una configuración dañada dejaba la app sin arrancar (3.19.0).
+  return sortCategories(Array.isArray(config.categories) ? config.categories : DEFAULT_CATEGORIES)
 }
 
 /** Las categorías que valen para un tipo de transacción. */
