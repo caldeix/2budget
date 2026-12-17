@@ -439,6 +439,9 @@ export function TransactionForm({
             role="combobox"
             aria-expanded={isSuggesting}
             aria-controls="name-suggestions"
+            aria-autocomplete="list"
+            // La sugerencia elegida con las flechas se anuncia (3.22.1); antes el lector no decía cuál era.
+            aria-activedescendant={isSuggesting && highlighted >= 0 ? `name-suggestion-${highlighted}` : undefined}
             required
           />
           {/* Nombres ya usados que coinciden con lo escrito: se pulsa uno en vez de escribirlo entero. */}
@@ -451,6 +454,7 @@ export function TransactionForm({
               {suggestions.map((s, i) => (
                 <li
                   key={s.name}
+                  id={`name-suggestion-${i}`}
                   role="option"
                   aria-selected={i === highlighted}
                   // `mousedown` (no `click`): se elige antes de que el input pierda el foco.

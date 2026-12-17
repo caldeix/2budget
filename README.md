@@ -9,7 +9,7 @@
 [![Autor: caldeix](https://img.shields.io/badge/autor-caldeix-181717?logo=github&logoColor=white)](https://github.com/caldeix)
 [![© 2026 Caldeix](https://img.shields.io/badge/%C2%A9_2026-Caldeix-D4AF37)](LICENSE)
 
-![Version](https://img.shields.io/badge/Version-3.22.0-gold.svg)
+![Version](https://img.shields.io/badge/Version-3.22.1-gold.svg)
 ![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=next.js&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
@@ -55,7 +55,50 @@ Sin servidor propio: la web es estática (GitHub Pages) y los datos se guardan e
 
 ---
 
+## Arrancar el proyecto
+
+Hace falta **Node.js 22** (el mismo que usa el despliegue).
+
+```bash
+npm ci          # instala las dependencias tal como están en package-lock.json
+npm run dev     # http://localhost:3000
+```
+
+**Configuración.** Copia `.env.example` como `.env.local` y rellena los valores de la app web de Firebase.
+Sin ellos, la app arranca **en modo local**: sin cuenta, con los datos solo en el navegador. Para probar
+cambios sin tocar datos reales, deja las variables vacías o usa «Probar el emulador (datos de ejemplo)» en
+la pantalla de inicio de sesión, que trabaja en memoria y no guarda nada.
+
+**Compilar.** `npm run build` genera la web estática en `out/` y, después, `scripts/csp-hashes.mjs` pone en
+la política de contenido (CSP) el hash de cada script en línea. No compiles con `npm run dev` en marcha:
+los dos usan la carpeta `.next`. Los tipos se revisan con `npx tsc --noEmit`.
+
+**Publicar.**
+- Cada push a la rama `production` despliega en GitHub Pages (`.github/workflows/deploy.yml`). La
+  configuración de Firebase va en los secrets del repositorio.
+- Las reglas de Firestore (`firestore.rules`) **no** se despliegan solas: se publican a mano, después de
+  que la versión de la app que las necesita ya esté en producción.
+
+**Dónde está cada cosa.**
+- `app/`: la página.
+- `components/`: ventanas y tarjetas.
+- `hooks/`: estado y flujos, por ejemplo los datos y el cierre de mes.
+- `lib/`: cálculos sin pantalla (dinero, cierres, presupuestos, metas…).
+- `lib/cloud/`: Firebase, cifrado y sincronización.
+- `firestore.rules`: quién puede leer y escribir cada cosa en la nube.
+
+---
+
 ## Changelog
+
+### v3.22.1 — Orden y limpieza
+
+- **Lector de pantalla** — El contenido va en `<main>`, la lista de transacciones se anuncia como lista y la sugerencia de nombre elegida con las flechas se lee en voz alta
+- **Reducir movimiento** — Con esa opción del sistema activada, la app no anima nada
+- **Orden por dentro** — El cierre de mes deja la página y la ventana: el flujo va en `hooks/use-month-closing.ts` y los cálculos en `lib/closing.ts`. Se comporta igual que antes
+- Fuera tres funciones que no usaba nadie, y los tipos de React son los de la versión que usa la app (18)
+- El README explica cómo arrancar, compilar y publicar el proyecto
+- SemVer: 3.22.0 → 3.22.1 (PATCH)
 
 ### v3.22.0 — Hogar e invitaciones bajo control
 

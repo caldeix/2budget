@@ -100,7 +100,7 @@ export function TransactionRowDesktop({
 }) {
   const { singleMode, desktopGridCols, isOtherMonth, isRowLocked, isAmountHidden, getOwnerDisplay, getCategoryBadge, onEdit, onDelete, onTogglePaid, onTagClick } = ctx
   return (
-    <div data-tour={index === 0 ? "tx-row" : undefined} className={cn(
+    <div role="listitem" data-tour={index === 0 ? "tx-row" : undefined} className={cn(
       "hidden sm:grid items-center gap-4 px-6 py-4 hover:bg-muted/50 transition-colors",
       desktopGridCols,
     )}>
@@ -232,7 +232,7 @@ export function TransactionRowMobile({
 }) {
   const { isOtherMonth, isRowLocked, isAmountHidden, getOwnerDisplay, getCategoryBadge, onEdit, onDelete, onTogglePaid, onTagClick } = ctx
   return (
-    <div data-tour={index === 0 ? "tx-row" : undefined} className="sm:hidden">
+    <div role="listitem" data-tour={index === 0 ? "tx-row" : undefined} className="sm:hidden">
       <div className="p-0 relative overflow-hidden">
         <div
           className={cn(

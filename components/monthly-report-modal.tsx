@@ -18,13 +18,14 @@ import type { MonthlyReport, Transaction } from "@/types"
 import { Modal } from "@/components/ui/modal" // Componente base del modal.
 import { Button } from "@/components/ui/button" // Componente de botón.
 import { Label } from "@/components/ui/label" // Componente de etiqueta para inputs.
-import { formatCurrency, formatMonthYear, getLastDateOfMonth } from "@/lib/utils" // Utilidades de formato y fecha.
+import { formatCurrency, formatMonthYear } from "@/lib/utils" // Utilidades de formato y fecha.
 import { isZeroMoney, subtractMoney } from "@/lib/money" // Aritmética monetaria exacta.
 import { AmountInput } from "@/components/ui/amount-input" // Input de importe que impide un tercer decimal.
 import { useCalculations } from "@/hooks/use-calculations" // Hook para cálculos financieros.
 import { shouldShowPerson2 } from "@/lib/single-mode" // Visibilidad de la Persona 2 en modo individual.
 import { isClosingAdjustment } from "@/lib/aggregations" // Ajustes de un cierre anterior.
 import { sharedBalanceUntil } from "@/lib/shared-account" // Saldo calculado de la compartida.
+import { accountsChangedSinceClosing, closingAdjustmentTransactions, isLargeAdjustment as isLargeAdjustmentOf } from "@/lib/closing"
 import { AlertTriangle, CheckCircle, Plus, Minus } from "lucide-react" // Iconos.
 
 /**
@@ -64,11 +65,6 @@ interface MonthlyReportModalProps {
   /** Tour: los importes empiezan a 0 en vez de vacíos, para que se vean los ajustes que explica. */
   startAtZero?: boolean
 }
-
-/** Un ajuste así de grande suele ser un importe mal escrito o algo sin apuntar (3.19.0). */
-const LARGE_ADJUSTMENT = 200
-/** Y que además pase de esta parte de lo que se ha movido en el mes. */
-const LARGE_ADJUSTMENT_SHARE = 0.2
 
 /**
  * @function MonthlyReportModal
@@ -176,7 +172,7 @@ export function MonthlyReportModal({
   const changedSinceClosing =
     closedTransactions.length === 0
       ? []
-      : [
+      : accountsChangedSinceClosing([
           {
             name: person1Name,
             before: closedUsesShared ? closedCalculations.accounts.person1Account : closedCalculations.person1Balance,
@@ -194,9 +190,7 @@ export function MonthlyReportModal({
           ...(usesShared || closedUsesShared
             ? [{ name: "Compartida", before: closedCalculations.accounts.shared, now: calculations.accounts.shared }]
             : []),
-        ]
-          .map((account) => ({ ...account, change: subtractMoney(account.now, account.before) }))
-          .filter((account) => !isZeroMoney(account.change))
+        ])
   const needsRealMoneyCheck = changedSinceClosing.length > 0
 
   // Ajustes calculados: diferencia entre el dinero real y el balance calculado.
@@ -211,76 +205,24 @@ export function MonthlyReportModal({
   const hasAnyAdjustment =
     isRealMoneyComplete &&
     (!isZeroMoney(person1Adjustment) || !isZeroMoney(person2Adjustment) || !isZeroMoney(sharedAdjustment))
-  const largestAdjustment = Math.max(Math.abs(person1Adjustment), Math.abs(person2Adjustment), Math.abs(sharedAdjustment))
+  const adjustments = [person1Adjustment, person2Adjustment, sharedAdjustment]
+  const largestAdjustment = Math.max(...adjustments.map(Math.abs))
   const isLargeAdjustment =
     hasAnyAdjustment &&
     !startAtZero &&
-    largestAdjustment >= LARGE_ADJUSTMENT &&
-    largestAdjustment >= (calculations.totalIncome + calculations.totalExpenses) * LARGE_ADJUSTMENT_SHARE
+    isLargeAdjustmentOf(adjustments, calculations.totalIncome, calculations.totalExpenses)
 
-  /**
-   * @function createAdjustmentTransactions
-   * @description Función auxiliar para crear las transacciones de ajuste basadas en los cálculos.
-   *              Estas transacciones se añadirán al sistema para equilibrar los balances.
-   * @returns {Omit<Transaction, "id" | "createdAt">[]} Un array de transacciones de ajuste (sin ID ni fecha de creación).
-   */
-  const createAdjustmentTransactions = (): Omit<Transaction, "id" | "createdAt">[] => {
-    const adjustmentTransactionsArray: Omit<Transaction, "id" | "createdAt">[] = []
-    // Las transacciones de ajuste se fechan el último día del mes que se cierra.
-    const adjustmentDate = getLastDateOfMonth(month, year)
-
-    // Si el ajuste de la Persona 1 es significativo (mayor o igual a 0.01), crea una transacción de ajuste.
-    if (!isZeroMoney(person1Adjustment)) {
-      adjustmentTransactionsArray.push({
-        type: person1Adjustment > 0 ? "income" : "expense", // Si el ajuste es positivo, es un ingreso; si es negativo, un gasto.
-        category: person1Adjustment > 0 ? "income" : "variable", // Categoría según el tipo de ajuste.
-        name: `Ajuste ${person1Name} - Cierre ${formatMonthYear(month, year)}`, // Nombre descriptivo.
-        amount: Math.abs(person1Adjustment), // Cantidad absoluta del ajuste.
-        owner: "person1", // Atribuido a la Persona 1.
-        person1Percentage: 100, // 100% para Persona 1.
-        person2Percentage: 0, // 0% para Persona 2.
-        nonComputable: false, // Un ajuste de cierre siempre computa.
-        paid: true, // Apunte contable: nunca queda pendiente de pagar.
-        closingAdjustment: true,
-        date: adjustmentDate, // Fecha de la transacción de ajuste.
-      })
-    }
-
-    // Si el ajuste de la Persona 2 es significativo, crea una transacción de ajuste.
-    if (!isZeroMoney(person2Adjustment)) {
-      adjustmentTransactionsArray.push({
-        type: person2Adjustment > 0 ? "income" : "expense",
-        category: person2Adjustment > 0 ? "income" : "variable",
-        name: `Ajuste ${person2Name} - Cierre ${formatMonthYear(month, year)}`,
-        amount: Math.abs(person2Adjustment),
-        owner: "person2",
-        person1Percentage: 0,
-        person2Percentage: 100,
-        nonComputable: false, // Un ajuste de cierre siempre computa.
-        paid: true, // Apunte contable: nunca queda pendiente de pagar.
-        closingAdjustment: true,
-        date: adjustmentDate,
-      })
-    }
-
-    // Ajuste de la compartida: compartido a medias, así que cae en la cuenta compartida.
-    if (!isZeroMoney(sharedAdjustment)) {
-      adjustmentTransactionsArray.push({
-        type: sharedAdjustment > 0 ? "income" : "expense",
-        category: sharedAdjustment > 0 ? "income" : "variable",
-        name: `Ajuste Compartida - Cierre ${formatMonthYear(month, year)}`,
-        amount: Math.abs(sharedAdjustment),
-        owner: "both",
-        person1Percentage: 50,
-        person2Percentage: 50,
-        nonComputable: false, // Un ajuste de cierre siempre computa.
-        paid: true, // Apunte contable: nunca queda pendiente de pagar.
-        closingAdjustment: true,
-        date: adjustmentDate,
-      })
-    }
-    return adjustmentTransactionsArray
-  }
+  /** Apuntes que cuadran lo calculado con el dinero real (ver `lib/closing.ts`). */
+  const createAdjustmentTransactions = () =>
+    closingAdjustmentTransactions({
+      month,
+      year,
+      person1Name,
+      person2Name,
+      person1Adjustment,
+      person2Adjustment,
+      sharedAdjustment,
+    })
 
   /**
    * @function handleSubmitForm
