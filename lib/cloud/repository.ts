@@ -34,6 +34,7 @@ import {
   Timestamp,
   updateDoc,
   writeBatch,
+  type DocumentReference,
   type DocumentSnapshot,
   type Firestore,
   type QuerySnapshot,
@@ -42,7 +43,7 @@ import {
 } from "firebase/firestore"
 import type { AppConfig, AppData, Goal, MonthlyReport, Transaction } from "@/types"
 import { DATA_VERSION, defaultConfig, normalizeGoal, normalizeReport, normalizeTransaction } from "@/lib/storage"
-import { diffAppData, isEmptyDiff, mergeConfigChanges, type AppDataDiff } from "@/lib/cloud/diff"
+import { diffAppData, isEmptyDiff, mergeConfigChanges, mergeFieldChanges, mergeGoalChanges, type AppDataDiff } from "@/lib/cloud/diff"
 import { dedupeAppData } from "@/lib/dedupe"
 import {
   archivedMonthsOf,
@@ -595,6 +596,7 @@ export function subscribeHousehold(
       reportsCol(db, hid),
       (snap) =>
         enqueue(async () => {
+          rememberRevs(hid, "reports", snap)
           const result = await decryptReports(snap)
           storedReports = result.values
           unreadable.reports = result.unreadable
@@ -608,6 +610,7 @@ export function subscribeHousehold(
       goalsCol(db, hid),
       (snap) =>
         enqueue(async () => {
+          rememberRevs(hid, "goals", snap)
           const result = await decryptGoals(snap)
           goals = result.values
           unreadable.goals = result.unreadable
@@ -685,18 +688,91 @@ async function writeHouseholdConfig(
   return { acknowledged }
 }
 
+// ---------------------------------------------------------------------------
+// Revisiones de informes y metas (3.21.0)
+// ---------------------------------------------------------------------------
+
+/**
+ * Última revisión conocida de cada informe y meta (`hogar/colección/id`). Como la de la configuración: cada
+ * escritura dice de cuál parte (`prevRev`) y las reglas la rechazan si en el servidor ya hay otra. Antes
+ * ganaba el último en guardar y, si las dos personas tocaban la misma meta a la vez, se perdía dinero.
+ */
+const docRevs = new Map<string, string>()
+const revKey = (ref: DocumentReference) => ref.path
+
+/** Apunta las revisiones de los documentos de un snapshot (las del servidor o las propias pendientes). */
+function rememberRevs(hid: string, col: "reports" | "goals", snap: QuerySnapshot): void {
+  for (const d of snap.docs) {
+    const rev = d.data().rev
+    if (typeof rev === "string") docRevs.set(`households/${hid}/${col}/${d.id}`, rev)
+  }
+}
+
+/**
+ * Si las reglas publicadas aún no conocen las revisiones (la app sale antes que las reglas): entonces se
+ * escribe como antes, solo `enc`, y gana el último.
+ */
+let rulesWithoutRev = false
+
+/**
+ * @function writeWithRev
+ * @description Escribe un informe o una meta cifrados con su revisión. Si las reglas lo rechazan porque
+ *              en el servidor hay otra revisión, en una transacción se lee lo del servidor y se escribe
+ *              `merge(servidor)` (que puede lanzar un error para no escribir). Si lo rechazan porque no
+ *              conocen las revisiones, se escribe sin ellas.
+ *              `enc` llega ya cifrado y la escritura se lanza sin esperas: así dos cambios seguidos del
+ *              mismo documento salen en orden.
+ */
+function writeWithRev<T>(
+  db: Firestore,
+  dek: CryptoKey,
+  ref: DocumentReference,
+  ctx: string,
+  enc: string,
+  merge: (server: T) => T,
+): Promise<void> {
+  const key = revKey(ref)
+  if (rulesWithoutRev) return setDoc(ref, { enc })
+  const prevRev = docRevs.get(key) ?? ""
+  const rev = newRev()
+  docRevs.set(key, rev)
+  return setDoc(ref, { enc, rev, prevRev }).catch(async (error) => {
+    if (errorCode(error) !== "permission-denied") throw error
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref)
+      const serverRev = snap.exists() ? snap.data().rev : undefined
+      if (typeof serverRev !== "string" || serverRev === prevRev) {
+        // No es un choque de revisiones: las reglas publicadas aún no las admiten.
+        rulesWithoutRev = true
+        docRevs.delete(key)
+        tx.set(ref, { enc })
+        return
+      }
+      const server = await decryptJson<T>(dek, snap.data()!.enc, ctx)
+      const merged = merge(server)
+      const mergedRev = newRev()
+      docRevs.set(key, mergedRev)
+      tx.set(ref, { enc: await encryptJson(dek, merged, ctx), rev: mergedRev, prevRev: serverRev })
+    })
+  })
+}
+
 /**
  * @function diffToOps
  * @description Convierte una diferencia en operaciones de escritura cifradas sobre el hogar (la
- *              configuración va aparte, ver `writeHouseholdConfig`). Las ediciones de transacciones
- *              que ya existían van en `updates`, cada una en su propio lote (ver `writeChanges`).
+ *              configuración va aparte, ver `writeHouseholdConfig`, y los informes y las metas también,
+ *              ver `writeWithRev`). Las ediciones de transacciones que ya existían van en `updates`,
+ *              cada una en su propio lote (ver `writeChanges`).
  */
 async function diffToOps(
   db: Firestore,
   hid: string,
   dek: CryptoKey,
   diff: AppDataDiff,
-): Promise<{ ops: BatchOp[]; updates: { op: BatchOp; transaction: Transaction; enc: string }[] }> {
+): Promise<{
+  ops: BatchOp[]
+  updates: { op: BatchOp; transaction: Transaction; enc: string }[]
+}> {
   const ops: BatchOp[] = []
   const updates: { op: BatchOp; transaction: Transaction; enc: string }[] = []
   for (const t of diff.transactionsToSet) {
@@ -708,15 +784,7 @@ async function diffToOps(
     updates.push({ op: (batch) => batch.update(doc(transactionsCol(db, hid), t.id), { enc }), transaction: t, enc })
   }
   for (const id of diff.transactionIdsToDelete) ops.push((batch) => batch.delete(doc(transactionsCol(db, hid), id)))
-  for (const r of diff.reportsToSet) {
-    const enc = await encryptJson(dek, r, context.report(r.id))
-    ops.push((batch) => batch.set(doc(reportsCol(db, hid), r.id), { enc }))
-  }
   for (const id of diff.reportIdsToDelete) ops.push((batch) => batch.delete(doc(reportsCol(db, hid), id)))
-  for (const g of diff.goalsToSet) {
-    const enc = await encryptJson(dek, g, context.goal(g.id))
-    ops.push((batch) => batch.set(doc(goalsCol(db, hid), g.id), { enc }))
-  }
   for (const id of diff.goalIdsToDelete) ops.push((batch) => batch.delete(doc(goalsCol(db, hid), id)))
   return { ops, updates }
 }
@@ -750,6 +818,27 @@ export async function writeChanges(
     const batch = writeBatch(db)
     ops.slice(i, i + BATCH_LIMIT).forEach((op) => op(batch))
     commits.push(batch.commit())
+  }
+  // Informes y metas, cada uno con su revisión (3.21.0): si la pareja lo cambió a la vez, se mezcla.
+  const prevReports = new Map(storedPrev.reports.map((r) => [r.id, r]))
+  for (const r of diff.reportsToSet) {
+    const before = prevReports.get(r.id)
+    const enc = await encryptJson(dek, r, context.report(r.id))
+    commits.push(
+      writeWithRev(db, dek, doc(reportsCol(db, hid), r.id), context.report(r.id), enc, (server: StoredReport) =>
+        before ? mergeFieldChanges(server, before, r) : r,
+      ),
+    )
+  }
+  const prevGoals = new Map((storedPrev.goals ?? []).map((g) => [g.id, g]))
+  for (const g of diff.goalsToSet) {
+    const before = prevGoals.get(g.id)
+    const enc = await encryptJson(dek, g, context.goal(g.id))
+    commits.push(
+      writeWithRev(db, dek, doc(goalsCol(db, hid), g.id), context.goal(g.id), enc, (server: Goal) =>
+        before ? mergeGoalChanges(server, before, g) : g,
+      ),
+    )
   }
   // Cada edición en su lote: si la pareja borró esa transacción, solo falla esa (y no reaparece).
   for (const { op, transaction, enc } of updates) {
@@ -795,12 +884,16 @@ async function isInArchive(db: Firestore, hid: string, dek: CryptoKey, t: Transa
  *              si se corta a medias, el archivo ya manda y la próxima apertura termina de borrar.
  */
 async function commitArchivePlan(db: Firestore, hid: string, dek: CryptoKey, plan: ArchivePlan): Promise<void> {
-  const reportOps: BatchOp[] = []
-  for (const r of plan.reportsToWrite) {
-    const enc = await encryptJson(dek, r, context.report(r.id))
-    reportOps.push((batch) => batch.set(doc(reportsCol(db, hid), r.id), { enc }))
-  }
-  await commitInChunks(db, reportOps)
+  // Con revisión (3.21.0): si la pareja cambió el informe entre tanto, falla y no se borra nada; la
+  // próxima apertura lo vuelve a intentar con lo nuevo.
+  const encrypted = await Promise.all(plan.reportsToWrite.map((r) => encryptJson(dek, r, context.report(r.id))))
+  await Promise.all(
+    plan.reportsToWrite.map((r, i) =>
+      writeWithRev<StoredReport>(db, dek, doc(reportsCol(db, hid), r.id), context.report(r.id), encrypted[i], () => {
+        throw new Error(`Report ${r.id} changed while archiving`)
+      }),
+    ),
+  )
   await commitInChunks(
     db,
     plan.transactionIdsToDelete.map((id) => (batch: WriteBatch) => batch.delete(doc(transactionsCol(db, hid), id))),
