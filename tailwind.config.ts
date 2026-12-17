@@ -19,6 +19,14 @@ const config: Config = {
           DEFAULT: "hsl(var(--primary-text))",
           foreground: "hsl(var(--primary-foreground))",
         },
+        secondary: {
+          DEFAULT: "hsl(var(--secondary-text))",
+          foreground: "hsl(var(--secondary-foreground))",
+        },
+        destructive: {
+          DEFAULT: "hsl(var(--destructive-text))",
+          foreground: "hsl(var(--destructive-foreground))",
+        },
       },
       colors: {
         border: "hsl(var(--border))",
@@ -58,11 +66,13 @@ const config: Config = {
           50: "hsl(var(--green-50))",
           100: "hsl(var(--green-100))",
           600: "hsl(var(--green-600))",
+          700: "hsl(var(--green-700))",
         },
         red: {
           50: "hsl(var(--red-50))",
           100: "hsl(var(--red-100))",
           600: "hsl(var(--red-600))",
+          700: "hsl(var(--red-700))",
         },
         orange: {
           50: "hsl(var(--orange-50))",
@@ -74,6 +84,7 @@ const config: Config = {
           100: "hsl(var(--amber-100))",
           600: "hsl(var(--amber-600))",
           700: "hsl(var(--amber-700))",
+          900: "hsl(var(--amber-900))",
         },
         "card-balance-bg": "hsl(var(--card-balance-bg))",
         "card-income-bg": "hsl(var(--card-income-bg))",

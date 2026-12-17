@@ -346,8 +346,8 @@ export function SummaryCards({
             </div>
             {nonComputableExpenses > 0 && (
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground text-xs opacity-70">No computables:</span>
-                <span className="text-gray-500 font-medium">{formatCurrency(nonComputableExpenses)}</span>
+                <span className="text-muted-foreground text-xs">No computables:</span>
+                <span className="text-muted-foreground font-medium">{formatCurrency(nonComputableExpenses)}</span>
               </div>
             )}
           </div>

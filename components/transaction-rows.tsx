@@ -34,7 +34,7 @@ const amountTone = (t: Transaction, tones: { income: string; contribution: strin
 const dotColor = (t: Transaction) =>
   amountTone(t, { income: "bg-green-600", contribution: "bg-primary", nonComputable: "bg-gray-500", expense: "bg-red-600" })
 const amountColor = (t: Transaction) =>
-  amountTone(t, { income: "text-green-600", contribution: "text-primary", nonComputable: "text-gray-500", expense: "text-red-600" })
+  amountTone(t, { income: "text-green-600", contribution: "text-primary", nonComputable: "text-muted-foreground", expense: "text-red-600" })
 /** Signo del importe: una aportación no suma ni resta (es un traspaso), lleva una flecha. */
 const amountSign = (t: Transaction) => (t.type === "income" ? "+" : isContribution(t) ? "→ " : "-")
 
@@ -103,7 +103,6 @@ export function TransactionRowDesktop({
     <div data-tour={index === 0 ? "tx-row" : undefined} className={cn(
       "hidden sm:grid items-center gap-4 px-6 py-4 hover:bg-muted/50 transition-colors",
       desktopGridCols,
-      transaction.nonComputable && "opacity-70"
     )}>
       <div className="flex items-center gap-3">
         <div className={`w-2 h-2 rounded-full ${dotColor(transaction)}`} />

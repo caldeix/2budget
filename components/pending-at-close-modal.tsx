@@ -123,7 +123,7 @@ export function PendingAtCloseModal({
                         "rounded-md border px-2 py-1.5 text-xs font-medium transition-colors",
                         decision === option.value
                           ? option.value === "drop"
-                            ? "border-red-600 bg-red-600 text-white"
+                            ? "border-destructive bg-destructive text-destructive-foreground"
                             : "border-primary bg-primary text-primary-foreground"
                           : "border-border text-foreground hover:bg-muted",
                       )}
