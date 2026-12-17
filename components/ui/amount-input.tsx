@@ -21,7 +21,7 @@
 
 import * as React from "react"
 import { Input } from "@/components/ui/input"
-import { formatAmountForInput, isAmountDraft, parseAmountInput } from "@/lib/money"
+import { cleanAmountText, formatAmountForInput, isAmountDraft, parseAmountInput } from "@/lib/money"
 
 interface AmountInputProps extends Omit<React.ComponentProps<"input">, "value" | "onChange" | "type"> {
   /** Importe en euros (ya redondeado a 2 decimales). */
@@ -39,7 +39,7 @@ interface AmountInputProps extends Omit<React.ComponentProps<"input">, "value" |
  * @description Campo de importe con validación de 2 decimales máximo.
  */
 export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
-  ({ value, onValueChange, emptyWhenZero = false, allowNegative = false, onBlur, onFocus, ...props }, ref) => {
+  ({ value, onValueChange, emptyWhenZero = false, allowNegative = false, onBlur, onFocus, onKeyDown, ...props }, ref) => {
     const [draft, setDraft] = React.useState(() => formatAmountForInput(value, { emptyWhenZero }))
 
     // Resincroniza si el valor cambia desde fuera (p. ej. al abrir el modal con otra transacción).
@@ -50,7 +50,8 @@ export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
     }, [value, emptyWhenZero])
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-      const next = e.target.value
+      const next = cleanAmountText(e.target.value)
+      e.target.setCustomValidity("")
 
       if (!isAmountDraft(next, { allowNegative })) {
         // RECHAZO. Si aquí solo hiciéramos `return`, el estado no cambiaría, React haría
@@ -61,6 +62,11 @@ export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
         const caret = Math.max(0, (el.selectionStart ?? draft.length) - delta)
         el.value = draft
         el.setSelectionRange(caret, caret)
+        // Al teclear, que el carácter no aparezca ya se entiende; algo pegado que no entra, no.
+        if ((e.nativeEvent as InputEvent).inputType === "insertFromPaste") {
+          el.setCustomValidity("Ese importe no se entiende. Escríbelo así: 1234,56")
+          el.reportValidity()
+        }
         return
       }
 
@@ -76,7 +82,14 @@ export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
       onFocus?.(e)
     }
 
+    // El aviso de un pegado rechazado no debe impedir después enviar el formulario.
+    const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+      e.currentTarget.setCustomValidity("")
+      onKeyDown?.(e)
+    }
+
     const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
+      e.target.setCustomValidity("")
       // Normaliza "12," -> "12,00" y "12.3" -> "12,30" al salir del campo.
       setDraft(formatAmountForInput(parseAmountInput(draft), { emptyWhenZero }))
       onBlur?.(e)
@@ -94,6 +107,7 @@ export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
         onChange={handleChange}
         onFocus={handleFocus}
         onBlur={handleBlur}
+        onKeyDown={handleKeyDown}
       />
     )
   },

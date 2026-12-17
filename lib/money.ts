@@ -176,35 +176,81 @@ export function splitMoneyByPercentage(amount: number, person1Percentage: number
 }
 
 /**
+ * @function cleanAmountText
+ * @description Quita de un importe escrito o pegado lo que no es cifra: espacios, "€" y el signo
+ *              menos tipográfico ("− 1 234,56 €" -> "-1234,56").
+ */
+export function cleanAmountText(raw: string): string {
+  return raw.replace(/[\s€]/g, "").replace(/−/g, "-")
+}
+
+/** Miles con punto, completos: "1.234", "12.345.678". Con "0.500" no: empieza por cero. */
+const DOT_THOUSANDS = /^[1-9]\d{0,2}(?:\.\d{3})+$/
+
+/**
+ * @function toDecimalText
+ * @description Pasa un importe escrito a la forma "1234.56", o `null` si no se entiende (3.18.2).
+ *              La coma es decimal, y los puntos que la preceden son de miles. Sin coma, los puntos que
+ *              separan grupos de tres cifras también lo son; si no, el último es el decimal, que
+ *              es lo que emite el teclado numérico en algunos equipos.
+ *
+ *                "1.234,56" -> "1234.56"      "1.500"    -> "1500"
+ *                "12,34"    -> "12.34"        "12.34"    -> "12.34"
+ *                "1,234.56" -> "1234.56"      "12,345"   -> null (tercer decimal)
+ */
+function toDecimalText(raw: string): string | null {
+  const text = cleanAmountText(raw)
+  const sign = text.startsWith("-") ? "-" : ""
+  const body = text.slice(sign.length)
+  let plain: string
+  if (/^[1-9]\d{0,2}(?:,\d{3})+\.\d{0,2}$/.test(body)) plain = body.replace(/,/g, "") // formato inglés, solo al pegar
+  else if (/^[1-9]\d{0,2}(?:\.\d{3})+,\d{0,2}$/.test(body)) plain = body.replace(/\./g, "").replace(",", ".")
+  else if (DOT_THOUSANDS.test(body)) plain = body.replace(/\./g, "")
+  else if (/^[1-9]\d{0,2}(?:\.\d{3})+\.\d{0,2}$/.test(body)) {
+    const last = body.lastIndexOf(".") // "1.234.5": a medio escribir
+    plain = body.slice(0, last).replace(/\./g, "") + body.slice(last)
+  } else if (/^\d*(?:[.,]\d{0,2})?$/.test(body)) plain = body.replace(",", ".")
+  else return null
+  return /^\d{0,9}(?:\.|$)/.test(plain) ? sign + plain : null
+}
+
+/**
  * @function isAmountDraft
  * @description Valida un BORRADOR de importe mientras se teclea. Acepta coma o punto como
- *              separador decimal (el teclado numérico español emite coma), permite estados
- *              intermedios ("" y "12,") y RECHAZA cualquier tercer decimal.
+ *              separador decimal (el teclado numérico español emite coma) y puntos de miles,
+ *              permite estados intermedios ("" y "12,") y RECHAZA cualquier tercer decimal.
  *
- *                ""        -> true (borrador válido, vale 0)
- *                "12"      -> true
- *                "12,"     -> true
- *                "12,34"   -> true
- *                "12,345"  -> false  <- el tercer decimal nunca llega a pintarse
- *                "12.34.5" -> false
+ *                ""         -> true (borrador válido, vale 0)
+ *                "12,"      -> true
+ *                "12,34"    -> true
+ *                "1.234,56" -> true
+ *                "12,345"   -> false  <- el tercer decimal nunca llega a pintarse
+ *                "12.34.5"  -> false
  * @param {string} raw - El texto completo que quedaría en el input.
  * @param {{ allowNegative?: boolean }} [options] - Permitir el signo negativo.
  * @returns {boolean} `true` si el borrador es aceptable.
  */
 export function isAmountDraft(raw: string, options: { allowNegative?: boolean } = {}): boolean {
-  const pattern = options.allowNegative ? /^-?\d{0,9}(?:[.,]\d{0,2})?$/ : /^\d{0,9}(?:[.,]\d{0,2})?$/
-  return pattern.test(raw)
+  const text = toDecimalText(raw)
+  return text !== null && (options.allowNegative || !text.startsWith("-"))
+}
+
+/**
+ * @function parseAmountText
+ * @description Convierte un importe escrito ("1.234,56") en número, o `null` si está vacío o no
+ *              se entiende.
+ */
+export function parseAmountText(raw: string): number | null {
+  const parsed = Number.parseFloat(toDecimalText(raw) ?? "")
+  return Number.isFinite(parsed) ? roundMoney(parsed) : null
 }
 
 /**
  * @function parseAmountInput
- * @description Convierte un borrador de input ("12,34") en número (12.34).
- * @param {string} raw - El texto del input.
- * @returns {number} El importe redondeado. 0 si está vacío o no es parseable.
+ * @description Como `parseAmountText`, para los campos de importe: 0 si está vacío o no es parseable.
  */
 export function parseAmountInput(raw: string): number {
-  const parsed = Number.parseFloat(raw.replace(",", "."))
-  return Number.isFinite(parsed) ? roundMoney(parsed) : 0
+  return parseAmountText(raw) ?? 0
 }
 
 /**
