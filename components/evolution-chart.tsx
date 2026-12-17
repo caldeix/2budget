@@ -31,6 +31,7 @@ function niceMax(value: number): number {
 
 /** Importe del eje, corto: 0, 500, 1,3k, 2,5k, 5k. */
 function axisLabel(value: number): string {
+  if (value < 0) return `-${axisLabel(-value)}`
   if (value < 1000) return String(Math.round(value))
   const k = value / 1000
   return `${(Number.isInteger(k) ? k : k.toFixed(1)).toString().replace(".", ",")}k`
@@ -49,17 +50,18 @@ export function EvolutionChart({ points, compact = false }: EvolutionChartProps)
   const max = niceMax(Math.max(...points.map((p) => Math.max(p.income, p.expenses)), 0))
   const slot = innerW / Math.max(points.length, 1)
   const barW = Math.max(2, Math.min(compact ? 8 : 18, slot * 0.3))
-  const y = (value: number) => padTop + innerH - (Math.max(value, 0) / max) * innerH
+  // Barras, línea del ahorro y eje comparten escala (3.20.0). Con ahorro negativo, el eje baja del 0 los
+  // tramos que hagan falta. La versión compacta no lleva línea: siempre desde 0.
+  const TICKS = 4
+  const tickSize = max / TICKS
+  const lowestSavings = compact || points.length < 2 ? 0 : Math.min(0, ...points.map((p) => p.savings))
+  const ticksBelowZero = Math.ceil(-lowestSavings / tickSize)
+  const min = -ticksBelowZero * tickSize
+  const y = (value: number) => padTop + innerH - ((value - min) / (max - min)) * innerH
   const xCenter = (i: number) => padLeft + slot * i + slot / 2
-  const ticks = compact ? [] : [0, 0.25, 0.5, 0.75, 1].map((f) => f * max)
+  const ticks = compact ? [] : Array.from({ length: TICKS + ticksBelowZero + 1 }, (_, i) => min + i * tickSize)
 
-  // Línea del ahorro: puede ser negativo; se dibuja desde el 0 hacia abajo si hace falta.
-  const savingsMin = Math.min(0, ...points.map((p) => p.savings))
-  const ySavings = (value: number) => {
-    const range = max - savingsMin
-    return padTop + innerH - ((value - savingsMin) / range) * innerH
-  }
-  const savingsPath = points.map((p, i) => `${i === 0 ? "M" : "L"} ${xCenter(i)} ${ySavings(p.savings)}`).join(" ")
+  const savingsPath = points.map((p, i) => `${i === 0 ? "M" : "L"} ${xCenter(i)} ${y(p.savings)}`).join(" ")
 
   return (
     <div className="space-y-4">
@@ -94,7 +96,7 @@ export function EvolutionChart({ points, compact = false }: EvolutionChartProps)
           <>
             <path d={savingsPath} fill="none" stroke={SAVINGS} strokeWidth="2" />
             {points.map((p, i) => (
-              <circle key={p.key} cx={xCenter(i)} cy={ySavings(p.savings)} r="3" fill={SAVINGS} />
+              <circle key={p.key} cx={xCenter(i)} cy={y(p.savings)} r="3" fill={SAVINGS} />
             ))}
           </>
         )}
