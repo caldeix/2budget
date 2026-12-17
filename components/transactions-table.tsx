@@ -844,8 +844,9 @@ export function TransactionsTable({
               </button>
             </div>
 
-            {/* Lista de Transacciones (renderiza filas para escritorio y móvil) */}
-            <div className="divide-y divide-border">
+            {/* Lista de Transacciones (renderiza filas para escritorio y móvil). Es una lista para el lector
+                de pantalla (3.22.1): anuncia cuántas hay y salta de una a otra; la fila oculta no cuenta. */}
+            <div className="divide-y divide-border" role="list" aria-label="Transacciones">
               {filteredAndSortedTransactions.map((transaction, index) => (
                 <React.Fragment key={transaction.id}>
                   <TransactionRowDesktop transaction={transaction} index={index} ctx={rowContext} />
@@ -863,7 +864,7 @@ export function TransactionsTable({
               ))}
               {/* Mensaje de carga para el scroll infinito */}
               {hasMore && (
-                <div ref={loadMoreRef} className="py-4 text-center text-muted-foreground">
+                <div ref={loadMoreRef} role="listitem" className="py-4 text-center text-muted-foreground">
                   Cargando más transacciones...
                 </div>
               )}

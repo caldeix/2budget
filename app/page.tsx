@@ -962,7 +962,8 @@ export default function HomePage() {
       {cloudTarget && !isTourActive && <IosInstallNotice />}
 
       {/* En pantallas anchas, margen para que el pie fijo no tape el final; en las demás, el pie va detrás. */}
-      <div className="max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-8 pb-8 wide:pb-24">
+      {/* `<main>` (3.22.1): los lectores de pantalla saltan directos al contenido. */}
+      <main className="max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-8 pb-8 wide:pb-24">
         <SummaryCards
           totalIncome={calculations.totalIncome}
           totalExpenses={calculations.totalExpenses}
@@ -1145,7 +1146,7 @@ export default function HomePage() {
             />
           </div>
         </div>
-      </div>
+      </main>
 
       <FloatingActions
         onAdd={() => setIsTransactionFormOpen(true)}
