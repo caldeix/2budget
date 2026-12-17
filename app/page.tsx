@@ -28,11 +28,8 @@ import { categoriesOf, categoryNameOf, normalizeName } from "@/lib/categories"
 import { CategorySpreadModal } from "@/components/category-spread-modal"
 import { evolutionViewsFor, lastMonths, monthlyEvolution, type EvolutionView } from "@/lib/evolution"
 import { EvolutionCard } from "@/components/evolution-card"
-import { EvolutionModal } from "@/components/evolution-modal"
 import { GoalsModal, goalTabsFor } from "@/components/goals-modal"
 import { BudgetsCard, BudgetsModal } from "@/components/budgets"
-import { AnnualSummaryModal } from "@/components/annual-summary-modal"
-import { CategoriesModal } from "@/components/categories-modal"
 import { EventsCard, EventsModal } from "@/components/events"
 import { tagEvents, tagsInUse } from "@/lib/tags"
 import {
@@ -51,13 +48,21 @@ import { summarizeGoals } from "@/lib/goals"
 import { SummaryCards } from "@/components/summary-cards"
 import { TransactionsTable } from "@/components/transactions-table"
 import { TransactionForm } from "@/components/transaction-form"
-import { MonthlyReportModal as MonthlyReportModalComponent } from "@/components/monthly-report-modal"
-import { ReportDetailModal } from "@/components/report-detail-modal"
+import {
+  AccountModal,
+  AnnualSummaryModal,
+  AppTour,
+  CategoriesModal,
+  DocumentationModal,
+  EvolutionModal,
+  MonthlyReportModal,
+  preloadWindows,
+  ReportDetailModal,
+  SettingsModal,
+} from "@/components/lazy-windows"
 import { ReportButton, ReportsListModal, sortReportsDesc } from "@/components/reports-list-modal"
-import { SettingsModal } from "@/components/settings-modal"
 import { FloatingActions } from "@/components/floating-actions"
 import { CumulativeBalanceCard } from "@/components/cumulative-balance-card"
-import { DocumentationModal } from "@/components/documentation-modal"
 import { UpdateNotice, UpdateRequired } from "@/components/update-notice"
 import { UnreadableDataNotice } from "@/components/unreadable-data-notice"
 import { LocalStorageNotice } from "@/components/local-storage-notice"
@@ -72,7 +77,6 @@ import { ConfirmCopyModal } from "@/components/confirm-copy-modal"
 import { PaidReconciliationModal } from "@/components/paid-reconciliation-modal"
 import { PendingAtCloseModal } from "@/components/pending-at-close-modal"
 import { nextOpenMonth, pendingAtClose, planPending, previewPending, type PendingDecision, type PendingPlan } from "@/lib/closing-pending"
-import { AccountModal } from "@/components/account-modal"
 import { CloudStatus } from "@/components/cloud-status"
 import { VaultUnlock } from "@/components/vault-unlock"
 import { AuthScreen } from "@/components/auth-screen"
@@ -80,7 +84,7 @@ import { RecoveryCodeDialog } from "@/components/recovery-code-dialog"
 import { MasterCheckDialog } from "@/components/master-check-dialog"
 import { isMasterCheckDue } from "@/lib/cloud/master-check"
 import { recordMasterCheck, recordTourCompleted } from "@/lib/cloud/repository"
-import { AppTour, type TourStep, type TourWindow } from "@/components/app-tour"
+import type { TourStep, TourWindow } from "@/components/app-tour"
 import { getTourSteps } from "@/components/tour-steps"
 import { createTourData } from "@/lib/tour-data"
 import { createDemoData } from "@/lib/demo-data"
@@ -812,6 +816,13 @@ export default function HomePage() {
     return () => clearTimeout(timer)
   }, [canAutoStartTour, startTour])
 
+  // Con la app ya en pantalla, se descarga el código de las ventanas (ver `lazy-windows.tsx`).
+  useEffect(() => {
+    if (isLoading) return
+    const timer = window.setTimeout(preloadWindows, 1000)
+    return () => window.clearTimeout(timer)
+  }, [isLoading])
+
   // La app exige una cuenta con el email verificado (si la build trae Firebase; si no, es solo local).
   if (session.ready && needsAuth) {
     return (
@@ -1219,7 +1230,7 @@ export default function HomePage() {
       />
 
       {isReportModalOpen && (
-        <MonthlyReportModalComponent
+        <MonthlyReportModal
           isOpen={isReportModalOpen}
           onClose={closeReportModal}
           onSave={handleReportSubmission}
@@ -1263,20 +1274,24 @@ export default function HomePage() {
         onSelect={showEvent}
       />
 
-      <CategoriesModal
-        isOpen={isCategoriesOpen}
-        onClose={() => setIsCategoriesOpen(false)}
-        config={data.config}
-        onSave={(categories) => updateConfig({ ...data.config, categories })}
-      />
+      {isCategoriesOpen && (
+        <CategoriesModal
+          isOpen={isCategoriesOpen}
+          onClose={() => setIsCategoriesOpen(false)}
+          config={data.config}
+          onSave={(categories) => updateConfig({ ...data.config, categories })}
+        />
+      )}
 
-      <AnnualSummaryModal
-        isOpen={isAnnualSummaryOpen}
-        onClose={() => setIsAnnualSummaryOpen(false)}
-        transactions={data.transactions}
-        config={data.config}
-        currentYear={actualCurrentYear}
-      />
+      {isAnnualSummaryOpen && (
+        <AnnualSummaryModal
+          isOpen={isAnnualSummaryOpen}
+          onClose={() => setIsAnnualSummaryOpen(false)}
+          transactions={data.transactions}
+          config={data.config}
+          currentYear={actualCurrentYear}
+        />
+      )}
 
       <BudgetsModal
         isOpen={isBudgetsOpen}
@@ -1291,15 +1306,17 @@ export default function HomePage() {
         onSave={(owner, limits) => updateConfig(withBudgets(data.config, owner, limits))}
       />
 
-      <EvolutionModal
-        isOpen={isEvolutionOpen}
-        onClose={() => setIsEvolutionOpen(false)}
-        points={evolutionPoints}
-        views={evolutionViews}
-        view={evolutionView}
-        onViewChange={chooseEvolutionView}
-        currentYear={actualCurrentYear}
-      />
+      {isEvolutionOpen && (
+        <EvolutionModal
+          isOpen={isEvolutionOpen}
+          onClose={() => setIsEvolutionOpen(false)}
+          points={evolutionPoints}
+          views={evolutionViews}
+          view={evolutionView}
+          onViewChange={chooseEvolutionView}
+          currentYear={actualCurrentYear}
+        />
+      )}
 
       <ReportsListModal
         isOpen={isReportsListOpen}
@@ -1334,33 +1351,37 @@ export default function HomePage() {
         />
       )}
 
-      <SettingsModal
-        isOpen={isSettingsModalOpen}
-        onClose={() => setIsSettingsModal(false)}
-        config={data.config}
-        onUpdateConfig={updateConfig}
-        appData={data}
-        onImportData={handleImportData}
-        isCloud={cloudTarget !== null}
-        onClearData={handleClearData}
-        person2OpenTransactionsCount={countPerson2OpenTransactions(data.transactions, data.reports)}
-      />
+      {isSettingsModalOpen && (
+        <SettingsModal
+          isOpen={isSettingsModalOpen}
+          onClose={() => setIsSettingsModal(false)}
+          config={data.config}
+          onUpdateConfig={updateConfig}
+          appData={data}
+          onImportData={handleImportData}
+          isCloud={cloudTarget !== null}
+          onClearData={handleClearData}
+          person2OpenTransactionsCount={countPerson2OpenTransactions(data.transactions, data.reports)}
+        />
+      )}
 
-      <AccountModal
-        isOpen={isAccountModalOpen}
-        onClose={() => setIsAccountModalOpen(false)}
-        session={session}
-        householdInfo={householdInfo}
-        person1Name={data.config.person1Name}
-        person2Name={data.config.person2Name}
-        singleMode={data.config.singleMode}
-        onRecoveryCode={(code) => {
-          setIsAccountModalOpen(false)
-          setRecoveryCodeToShow(code)
-        }}
-        hidesOwnFromPartner={viewerRole ? Boolean(data.config.hideIndividualFromPartner?.[viewerRole]) : false}
-        onHideOwnFromPartnerChange={viewerRole ? handleHideOwnFromPartnerChange : undefined}
-      />
+      {isAccountModalOpen && (
+        <AccountModal
+          isOpen={isAccountModalOpen}
+          onClose={() => setIsAccountModalOpen(false)}
+          session={session}
+          householdInfo={householdInfo}
+          person1Name={data.config.person1Name}
+          person2Name={data.config.person2Name}
+          singleMode={data.config.singleMode}
+          onRecoveryCode={(code) => {
+            setIsAccountModalOpen(false)
+            setRecoveryCodeToShow(code)
+          }}
+          hidesOwnFromPartner={viewerRole ? Boolean(data.config.hideIndividualFromPartner?.[viewerRole]) : false}
+          onHideOwnFromPartnerChange={viewerRole ? handleHideOwnFromPartnerChange : undefined}
+        />
+      )}
 
       <MasterCheckDialog
         isOpen={isMasterCheckOpen}
@@ -1375,16 +1396,18 @@ export default function HomePage() {
         onClose={() => setRecoveryCodeToShow(null)}
       />
 
-      <DocumentationModal
-        isOpen={isDocumentationModalOpen}
-        onClose={() => setIsDocumentationModalOpen(false)}
-        person1Name={data.config.person1Name}
-        person2Name={data.config.person2Name}
-        onStartTour={() => {
-          setIsDocumentationModalOpen(false)
-          startTour()
-        }}
-      />
+      {isDocumentationModalOpen && (
+        <DocumentationModal
+          isOpen={isDocumentationModalOpen}
+          onClose={() => setIsDocumentationModalOpen(false)}
+          person1Name={data.config.person1Name}
+          person2Name={data.config.person2Name}
+          onStartTour={() => {
+            setIsDocumentationModalOpen(false)
+            startTour()
+          }}
+        />
+      )}
 
       {tourSteps && <AppTour steps={tourSteps} onFinish={finishTour} onOpenChange={handleTourOpenChange} />}
       <UpdateNotice />
