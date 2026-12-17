@@ -170,6 +170,10 @@ export function DocumentationModal({ isOpen, onClose, person1Name, person2Name, 
               <Subtitle>Editar y borrar</Subtitle>
               <ul className="list-disc list-inside space-y-1">
                 <li>En PC, con los botones del lápiz y la papelera a la derecha de cada transacción.</li>
+                <li>
+                  Al borrar sale un aviso con <strong>«Deshacer»</strong> durante unos segundos: la transacción vuelve tal
+                  como estaba.
+                </li>
                 <li>En el móvil, desliza la transacción hacia la izquierda para que aparezcan.</li>
                 <li>
                   Las transacciones de un <strong>mes pasado ya cerrado</strong> no se pueden editar, borrar ni marcar: el
@@ -409,7 +413,8 @@ export function DocumentationModal({ isOpen, onClose, person1Name, person2Name, 
                   actuales (en la nube, los de los dos miembros), así que pide confirmación.
                 </li>
                 <li>
-                  <strong>Eliminar todos los datos:</strong> lo borra todo, tras pedir confirmación.
+                  <strong>Eliminar todos los datos:</strong> borra las transacciones, los informes y las metas, tras pedir
+                  confirmación. Los nombres, las categorías y los presupuestos se conservan.
                 </li>
               </ul>
               <p>El modo claro u oscuro se cambia con el botón del sol o la luna, y la app lo recuerda.</p>
