@@ -30,7 +30,8 @@ interface FloatingActionsProps {
 /** En la barra de abajo: icono y nombre, uno encima de otro, sin fondo. */
 const IN_BAR =
   "max-wide:h-12 max-wide:w-auto max-wide:min-w-0 max-wide:flex-1 max-wide:flex-col max-wide:justify-center max-wide:gap-0.5 max-wide:px-0.5 max-wide:rounded-lg max-wide:shadow-none"
-const PLAIN_IN_BAR = "max-wide:border-transparent max-wide:bg-transparent max-wide:text-foreground"
+const PLAIN_IN_BAR =
+  "max-wide:border-transparent max-wide:bg-transparent max-wide:text-foreground max-wide:hover:bg-muted max-wide:hover:text-foreground"
 /** Suelto (`wide`): botón redondo que, al pasar el ratón o con el foco, se alarga con su nombre. */
 const FAB = cn(
   "group shadow-lg w-10 justify-start px-3 wide:hover:w-auto wide:hover:px-4 wide:focus-visible:w-auto wide:focus-visible:px-4",
