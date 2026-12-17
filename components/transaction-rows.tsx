@@ -120,8 +120,9 @@ export function TransactionRowDesktop({
           </div>
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className={cn("text-sm font-medium", transaction.nonComputable && "text-muted-foreground")}>
+      {/* `anywhere`: un nombre largo sin espacios se parte en vez de ensanchar la página (3.20.0). */}
+      <div className="flex flex-wrap items-center gap-2 min-w-0 [overflow-wrap:anywhere]">
+        <span className={cn("text-sm font-medium min-w-0", transaction.nonComputable && "text-muted-foreground")}>
           {transaction.name}
         </span>
         {transaction.tag && <TagChip tag={transaction.tag} onClick={onTagClick} />}
@@ -134,7 +135,7 @@ export function TransactionRowDesktop({
       </div>
       <div>{getCategoryBadge(transaction, true)}</div>
       {!singleMode && (
-        <div className={cn("text-sm", transaction.nonComputable ? "text-muted-foreground" : "text-foreground")}>
+        <div className={cn("text-sm min-w-0 [overflow-wrap:anywhere]", transaction.nonComputable ? "text-muted-foreground" : "text-foreground")}>
           {getOwnerDisplay(transaction)}
         </div>
       )}
@@ -290,17 +291,16 @@ export function TransactionRowMobile({
               )}
             </div>
           </div>
-          <div className="flex items-center justify-between text-sm text-muted-foreground">
+          {/* El reparto, en su propia línea: al lado se pisaba con el nombre (3.20.0). */}
+          <div className="space-y-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
             <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <span className={cn("font-medium", transaction.nonComputable ? "text-muted-foreground" : "text-foreground")}>
+              <span className={cn("font-medium min-w-0", transaction.nonComputable ? "text-muted-foreground" : "text-foreground")}>
                 {transaction.name}
               </span>
               {transaction.tag && <TagChip tag={transaction.tag} onClick={onTagClick} />}
             </div>
             {getOwnerDisplay(transaction) && (
-              <span className={transaction.nonComputable ? "text-muted-foreground" : ""}>
-                {getOwnerDisplay(transaction)}
-              </span>
+              <p className="text-xs">{getOwnerDisplay(transaction)?.replace(" \n ", " · ")}</p>
             )}
           </div>
           <div className="flex justify-between items-center text-xs text-muted-foreground">
