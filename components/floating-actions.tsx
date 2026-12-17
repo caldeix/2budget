@@ -41,7 +41,7 @@ const FAB = cn(
 function FabLabel({ children, short }: { children: string; short: string }) {
   return (
     <>
-      <span aria-hidden className="wide:hidden max-w-full truncate text-[11px] leading-none">
+      <span aria-hidden className="wide:hidden max-w-full truncate text-[10.5px] leading-none tracking-tight">
         {short}
       </span>
       <span aria-hidden className="hidden wide:group-hover:inline wide:group-focus-visible:inline whitespace-nowrap">
@@ -59,7 +59,7 @@ export function FloatingActions({ onAdd, onCopy, copyDisabled, copyTitle, onSett
       aria-label="Acciones"
       className="fixed z-50 inset-x-0 bottom-0 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] wide:inset-x-auto wide:left-6 wide:bottom-14 wide:border-0 wide:bg-transparent wide:p-0"
     >
-      <div className="mx-auto flex max-w-xl items-center gap-1 px-2 py-1.5 wide:flex-col wide:items-start wide:gap-3 wide:p-0">
+      <div className="mx-auto flex max-w-xl items-center gap-0.5 px-1.5 py-1.5 wide:flex-col wide:items-start wide:gap-3 wide:p-0">
         <Button onClick={onAdd} variant="secondary" size="icon" className={FAB} data-tour="fab-add" aria-label="Nueva transacción">
           <Plus className="h-5 w-5 shrink-0" />
           <FabLabel short="Añadir">Nueva transacción</FabLabel>
