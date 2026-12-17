@@ -257,6 +257,7 @@ function GoalRow({
         <MoveForm
           kind={action}
           max={action === "add" ? unassigned : current}
+          reduction={action === "remove" ? reduction : 0}
           onSubmit={(amount) => {
             onMoveToGoal(goal.id, action === "add" ? amount : -amount)
             onAction(null)
@@ -302,11 +303,14 @@ function GoalRow({
 function MoveForm({
   kind,
   max,
+  reduction,
   onSubmit,
   onCancel,
 }: {
   kind: "add" | "remove"
   max: number
+  /** Lo que el mes en negativo ya le ha quitado a la meta (solo al quitar). */
+  reduction: number
   onSubmit: (amount: number) => void
   onCancel: () => void
 }) {
@@ -332,6 +336,14 @@ function MoveForm({
         {kind === "add" ? "Sin asignar" : "En la meta"}: {formatCurrency(max)}
         {tooMuch ? " · no hay tanto" : ""}
       </p>
+      {/* 3.21.0: con el mes en negativo, quitar dinero primero tapa ese hueco y la cifra no baja; antes
+          parecía que la app no hacía caso. */}
+      {reduction > 0 && (
+        <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-700">
+          Este mes va en negativo y ya le ha quitado {formatCurrency(reduction)} a la meta. Lo que quites aquí cubre
+          antes ese hueco: la meta y «Sin asignar» no cambiarán hasta que lo que quites pase de lo que falta en el mes.
+        </p>
+      )}
       <div className="flex justify-end gap-2">
         <Button type="button" size="sm" variant="outline" onClick={onCancel}>
           Cancelar
