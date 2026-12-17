@@ -164,18 +164,6 @@ export function splitCentsByPercentage(cents: number, person1Percentage: number)
 }
 
 /**
- * @function splitMoneyByPercentage
- * @description Igual que `splitCentsByPercentage`, con entrada y salida en euros.
- * @param {number} amount - Importe total en euros.
- * @param {number} person1Percentage - Porcentaje de la Persona 1 (0-100).
- * @returns {[number, number]} Las dos partes en euros, que suman exactamente el total.
- */
-export function splitMoneyByPercentage(amount: number, person1Percentage: number): [number, number] {
-  const [c1, c2] = splitCentsByPercentage(toCents(amount), person1Percentage)
-  return [fromCents(c1), fromCents(c2)]
-}
-
-/**
  * @function cleanAmountText
  * @description Quita de un importe escrito o pegado lo que no es cifra: espacios, "€" y el signo
  *              menos tipográfico ("− 1 234,56 €" -> "-1234,56").
