@@ -207,12 +207,6 @@ export default function HomePage() {
   const [flash, setFlash] = useState<Flash | null>(null)
   const closeFlash = useCallback(() => setFlash(null), [])
 
-  const [transactionsToShow, setTransactionsToShow] = useState(5)
-
-  useEffect(() => {
-    setTransactionsToShow(5)
-  }, [selectedMonth, selectedYear])
-
   const [monthToCloseReport, setMonthToCloseReport] = useState(getCurrentMonth())
   const [yearToCloseReport, setYearToCloseReport] = useState(getCurrentYear())
 
@@ -361,7 +355,6 @@ export default function HomePage() {
   // El mes terminado sin informe más reciente, para el recordatorio de cierre.
   const latestUnclosed = goalsSummary.unclosedMonths.at(-1) ?? null
   const recentEvolution = useMemo(() => lastMonths(evolutionPoints, new Date(), 6), [evolutionPoints])
-  const hasMoreTransactions = transactionsToShow < allTransactionsForSelectedMonth.length
 
   // Privacidad en pareja: si mi pareja me oculta sus transacciones individuales (mi rol, arriba).
   const isAmountHidden = useCallback(
@@ -563,10 +556,6 @@ export default function HomePage() {
   const handleClearData = () => {
     replaceAllData({ transactions: [], reports: [], config: data.config, goals: [] })
   }
-
-  const handleLoadMoreTransactions = useCallback(() => {
-    setTransactionsToShow((prev) => prev + 5)
-  }, [])
 
   // Marca el mes real actual como "visto" en localStorage.
   const markCurrentMonthSeen = useCallback(() => {
@@ -1045,9 +1034,6 @@ export default function HomePage() {
               selectedYear={selectedYear}
               onMonthChange={setSelectedMonth}
               onYearChange={setSelectedYear}
-              transactionsToShowCount={transactionsToShow}
-              onLoadMore={handleLoadMoreTransactions}
-              hasMore={hasMoreTransactions}
               singleMode={data.config.singleMode}
               locked={isSelectedMonthLocked}
               allTransactions={data.transactions}
