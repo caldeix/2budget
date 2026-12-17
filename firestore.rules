@@ -95,6 +95,23 @@ service cloud.firestore {
         && request.resource.data.enc.size() < 1000000;
     }
 
+    // Informes y metas (3.21.0): cifrados y con revisión, como la configuración del hogar. Si el
+    // documento ya tiene revisión, la escritura tiene que partir de ella (`prevRev`): si la pareja lo
+    // cambió entre tanto, se rechaza y la app mezcla los dos cambios. Los que aún no la tienen
+    // (escritos por versiones anteriores) se aceptan sin ella.
+    function isRevisionedDoc() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['enc', 'rev', 'prevRev'])
+        && data.enc is string
+        && data.enc.size() < 1000000
+        && (!('rev' in data) || (data.rev is string && data.prevRev is string));
+    }
+
+    function followsRev() {
+      return !('rev' in resource.data)
+        || request.resource.data.get('prevRev', null) == resource.data.rev;
+    }
+
     // Perfil: solo su dueño.
     match /users/{uid} {
       allow read, write: if signedIn() && request.auth.uid == uid;
@@ -125,13 +142,15 @@ service cloud.firestore {
 
       match /reports/{reportId} {
         allow read, delete: if isMember(hid);
-        allow create, update: if isMember(hid) && isEncryptedDoc();
+        allow create: if isMember(hid) && isRevisionedDoc();
+        allow update: if isMember(hid) && isRevisionedDoc() && followsRev();
       }
 
-      // Metas de ahorro (3.3.0): cifradas como las transacciones.
+      // Metas de ahorro (3.3.0): cifradas como las transacciones; con revisión desde 3.21.0.
       match /goals/{goalId} {
         allow read, delete: if isMember(hid);
-        allow create, update: if isMember(hid) && isEncryptedDoc();
+        allow create: if isMember(hid) && isRevisionedDoc();
+        allow update: if isMember(hid) && isRevisionedDoc() && followsRev();
       }
 
       // Clave del hogar envuelta con la contraseña maestra de cada miembro: solo la suya.

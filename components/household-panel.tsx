@@ -80,10 +80,10 @@ export function HouseholdSetup({ services, user, singleMode, onRecoveryCode }: H
     try {
       if (choice === "create") {
         const initial = hasLocalData && uploadLocal ? localData : { ...emptyAppData, config: localData.config }
-        const { recoveryCode } = await createHousehold(services.db, user.uid, user.email ?? "", initial, masterPassword)
+        // El código se enseña en cuanto el hogar existe, aunque luego falle la subida de los datos.
+        await createHousehold(services.db, user.uid, user.email ?? "", initial, masterPassword, onRecoveryCode)
         // Solo cuando la subida ha terminado bien se vacía la copia local (o si se pidió borrarla).
         if (hasLocalData && (uploadLocal || deleteLocal)) clearAllData()
-        onRecoveryCode(recoveryCode)
       } else {
         const { recoveryCode } = await joinHousehold(services.db, code, user.uid, user.email ?? "", masterPassword)
         if (hasLocalData && deleteLocal) clearAllData()

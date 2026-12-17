@@ -20,10 +20,12 @@ import pkg from "@/package.json"
 export const APP_VERSION: string = pkg.version
 
 /**
- * Versión más antigua de la app que entiende los datos actuales: la 3.0.0 trajo las aportaciones y la
- * 3.3.0 las metas de ahorro (una app anterior las perdería al exportar, importar o borrar los datos).
+ * Versión más antigua de la app que entiende los datos actuales: la 3.0.0 trajo las aportaciones, la
+ * 3.3.0 las metas de ahorro (una app anterior las perdería al exportar, importar o borrar los datos) y la
+ * 3.21.0 la revisión de informes y metas (una anterior los escribiría sin ella y, con las reglas nuevas,
+ * se le rechazarían los cambios).
  */
-export const DATA_MIN_APP_VERSION = "3.3.0"
+export const DATA_MIN_APP_VERSION = "3.21.0"
 
 /** Compara dos versiones `x.y.z`: negativo si `a` es anterior, 0 si son iguales, positivo si es posterior. */
 export function compareVersions(a: string, b: string): number {

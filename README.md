@@ -9,7 +9,7 @@
 [![Autor: caldeix](https://img.shields.io/badge/autor-caldeix-181717?logo=github&logoColor=white)](https://github.com/caldeix)
 [![© 2026 Caldeix](https://img.shields.io/badge/%C2%A9_2026-Caldeix-D4AF37)](LICENSE)
 
-![Version](https://img.shields.io/badge/Version-3.20.0-gold.svg)
+![Version](https://img.shields.io/badge/Version-3.21.0-gold.svg)
 ![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=next.js&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
@@ -56,6 +56,15 @@ Sin servidor propio: la web es estática (GitHub Pages) y los datos se guardan e
 ---
 
 ## Changelog
+
+### v3.21.0 — Sincronización sin pisarse
+
+- **Metas y cierres a la vez** — Si las dos personas cambian la misma meta o el mismo cierre a la vez, se juntan los dos cambios en vez de quedarse solo el último: si cada una añade dinero a una meta, se suman. Necesita las reglas nuevas de Firestore; hasta publicarlas, todo funciona como antes. Las apps anteriores a esta versión piden actualizar
+- **Copiar el mes desde dos móviles** — Si las dos personas copian a la vez, o una lo hace sin conexión, los fijos ya no salen dos veces
+- **Cambios sin conexión** — Editar un movimiento de un mes que la pareja cierra y archiva entre tanto ya no pierde la edición, y un cambio de configuración hecho sin red ya no se pierde si se cierra la app antes de subirlo (se guarda cifrado en el dispositivo y se aplica al volver)
+- **Código de recuperación** — Al crear el hogar, el código sale en cuanto el hogar existe, aunque luego falle la subida de los datos
+- Al quitar dinero de una meta con el mes en negativo, se explica por qué la cifra no baja
+- SemVer: 3.20.0 → 3.21.0 (MINOR)
 
 ### v3.20.0 — Más cómoda en el móvil y más legible
 

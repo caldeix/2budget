@@ -34,6 +34,7 @@ import {
   Timestamp,
   updateDoc,
   writeBatch,
+  type DocumentReference,
   type DocumentSnapshot,
   type Firestore,
   type QuerySnapshot,
@@ -42,13 +43,15 @@ import {
 } from "firebase/firestore"
 import type { AppConfig, AppData, Goal, MonthlyReport, Transaction } from "@/types"
 import { DATA_VERSION, defaultConfig, normalizeGoal, normalizeReport, normalizeTransaction } from "@/lib/storage"
-import { diffAppData, isEmptyDiff, mergeConfigChanges, type AppDataDiff } from "@/lib/cloud/diff"
+import { diffAppData, isEmptyDiff, mergeConfigChanges, mergeFieldChanges, mergeGoalChanges, type AppDataDiff } from "@/lib/cloud/diff"
 import { dedupeAppData } from "@/lib/dedupe"
 import {
   archivedMonthsOf,
   fromStored,
   planArchiving,
+  reportMonth,
   toStored,
+  transactionMonth,
   type ArchivePlan,
   type StoredReport,
 } from "@/lib/cloud/archive"
@@ -518,6 +521,7 @@ export function subscribeHousehold(
   let liveFromServer = false
   let reportsFromServer = false
   let hasArchived = false
+  let hasReplayedConfig = false
   let active = true
   // Descifrar es asíncrono: una cola mantiene el orden de los snapshots.
   let queue = Promise.resolve()
@@ -573,6 +577,13 @@ export function subscribeHousehold(
           household = await readHouseholdDoc(dek, hid, snap)
           householdRevByHid.set(hid, household.rev)
           emit()
+          // Con lo del servidor, una vez por apertura: un cambio de configuración que quedó a medias.
+          if (!snap.metadata.fromCache && !hasReplayedConfig) {
+            hasReplayedConfig = true
+            replayPendingConfig(db, hid, dek, household.rev).catch((error) =>
+              console.error("Error replaying a pending settings change:", error),
+            )
+          }
         })
       },
       handleError,
@@ -593,6 +604,7 @@ export function subscribeHousehold(
       reportsCol(db, hid),
       (snap) =>
         enqueue(async () => {
+          rememberRevs(hid, "reports", snap)
           const result = await decryptReports(snap)
           storedReports = result.values
           unreadable.reports = result.unreadable
@@ -606,6 +618,7 @@ export function subscribeHousehold(
       goalsCol(db, hid),
       (snap) =>
         enqueue(async () => {
+          rememberRevs(hid, "goals", snap)
           const result = await decryptGoals(snap)
           goals = result.values
           unreadable.goals = result.unreadable
@@ -664,57 +677,198 @@ async function writeHouseholdConfig(
   const rev = newRev()
   const prevRev = householdRevByHid.get(hid) ?? ""
   householdRevByHid.set(hid, rev)
+  // Se apunta en el dispositivo hasta que el servidor lo confirme (3.21.0, ver `replayPendingConfig`).
+  await savePendingConfig(dek, hid, prev.config, next.config, rev)
   const batch = writeBatch(db)
   batch.update(householdRef(db, hid), { enc, rev, prevRev })
-  const acknowledged = batch.commit().catch(async (error) => {
+  const acknowledged = batch
+    .commit()
+    .catch(async (error) => {
+      if (errorCode(error) !== "permission-denied") throw error
+      // Otra revisión en el servidor: se vuelve a aplicar este cambio sobre ella.
+      await mergeConfigOnServer(db, hid, dek, prev.config, next.config, version)
+    })
+    .then(() => clearPendingConfig(hid, rev))
+  return { acknowledged }
+}
+
+/** Aplica, en una transacción, los cambios de configuración de `prev` a `next` sobre lo del servidor. */
+async function mergeConfigOnServer(
+  db: Firestore,
+  hid: string,
+  dek: CryptoKey,
+  prev: AppConfig,
+  next: AppConfig,
+  version: number,
+): Promise<void> {
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(householdRef(db, hid))
+    if (!snap.exists()) throw new HouseholdError("El hogar ya no existe.")
+    const server = await readHouseholdDoc(dek, hid, snap)
+    const config = mergeConfigChanges(server.config, prev, next)
+    const mergedEnc = await encryptJson(dek, { config, version }, context.household(hid))
+    const mergedRev = newRev()
+    householdRevByHid.set(hid, mergedRev)
+    tx.update(householdRef(db, hid), { enc: mergedEnc, rev: mergedRev, prevRev: server.rev })
+  })
+}
+
+// Cambio de configuración pendiente (3.21.0). La mezcla con lo de la pareja (ver arriba) vivía solo en
+// memoria: si la app se cerraba antes de que el servidor respondiera, al reabrir Firestore reintentaba la
+// escritura, el servidor la rechazaba por la revisión y nadie la volvía a aplicar. Ahora el cambio se
+// guarda en el dispositivo, cifrado con la clave del hogar, y se vuelve a mezclar al abrir.
+
+const pendingConfigKey = (hid: string) => `2budget:pending-config:${hid}`
+const pendingConfigContext = (hid: string) => `pending-config:${hid}`
+/** Revisión del último cambio apuntado en esta sesión, por hogar. */
+const lastPendingConfigRev = new Map<string, string>()
+interface PendingConfig {
+  prev: AppConfig
+  next: AppConfig
+  rev: string
+}
+
+/** Guarda el cambio; si ya había otro sin confirmar, se juntan (desde el primero hasta el último). */
+async function savePendingConfig(dek: CryptoKey, hid: string, prev: AppConfig, next: AppConfig, rev: string) {
+  try {
+    const earlier = await readPendingConfig(dek, hid)
+    const entry: PendingConfig = { prev: earlier?.prev ?? prev, next, rev }
+    lastPendingConfigRev.set(hid, rev)
+    localStorage.setItem(pendingConfigKey(hid), await encryptJson(dek, entry, pendingConfigContext(hid)))
+  } catch (error) {
+    console.error("Error saving a pending settings change:", error)
+  }
+}
+
+async function readPendingConfig(dek: CryptoKey, hid: string): Promise<PendingConfig | null> {
+  const stored = typeof localStorage === "undefined" ? null : localStorage.getItem(pendingConfigKey(hid))
+  if (!stored) return null
+  try {
+    return await decryptJson<PendingConfig>(dek, stored, pendingConfigContext(hid))
+  } catch {
+    localStorage.removeItem(pendingConfigKey(hid))
+    return null
+  }
+}
+
+/** El servidor ha confirmado el cambio `rev`: si es el último apuntado, ya no queda nada pendiente. */
+async function clearPendingConfig(hid: string, rev: string) {
+  try {
+    if (lastPendingConfigRev.get(hid) === rev) localStorage.removeItem(pendingConfigKey(hid))
+  } catch {
+    // Sin almacenamiento en el dispositivo: no había nada apuntado.
+  }
+}
+
+/**
+ * @function replayPendingConfig
+ * @description Al abrir, con la configuración del servidor: si quedó un cambio sin confirmar y el servidor
+ *              no lo tiene (otra revisión), se vuelve a mezclar. Mezclar dos veces lo mismo no cambia nada.
+ */
+async function replayPendingConfig(db: Firestore, hid: string, dek: CryptoKey, serverRev: string): Promise<void> {
+  const pending = await readPendingConfig(dek, hid)
+  if (!pending) return
+  if (serverRev !== pending.rev) await mergeConfigOnServer(db, hid, dek, pending.prev, pending.next, DATA_VERSION)
+  localStorage.removeItem(pendingConfigKey(hid))
+}
+
+// ---------------------------------------------------------------------------
+// Revisiones de informes y metas (3.21.0)
+// ---------------------------------------------------------------------------
+
+/**
+ * Última revisión conocida de cada informe y meta (`hogar/colección/id`). Como la de la configuración: cada
+ * escritura dice de cuál parte (`prevRev`) y las reglas la rechazan si en el servidor ya hay otra. Antes
+ * ganaba el último en guardar y, si las dos personas tocaban la misma meta a la vez, se perdía dinero.
+ */
+const docRevs = new Map<string, string>()
+const revKey = (ref: DocumentReference) => ref.path
+
+/** Apunta las revisiones de los documentos de un snapshot (las del servidor o las propias pendientes). */
+function rememberRevs(hid: string, col: "reports" | "goals", snap: QuerySnapshot): void {
+  for (const d of snap.docs) {
+    const rev = d.data().rev
+    if (typeof rev === "string") docRevs.set(`households/${hid}/${col}/${d.id}`, rev)
+  }
+}
+
+/**
+ * Si las reglas publicadas aún no conocen las revisiones (la app sale antes que las reglas): entonces se
+ * escribe como antes, solo `enc`, y gana el último.
+ */
+let rulesWithoutRev = false
+
+/**
+ * @function writeWithRev
+ * @description Escribe un informe o una meta cifrados con su revisión. Si las reglas lo rechazan porque
+ *              en el servidor hay otra revisión, en una transacción se lee lo del servidor y se escribe
+ *              `merge(servidor)` (que puede lanzar un error para no escribir). Si lo rechazan porque no
+ *              conocen las revisiones, se escribe sin ellas.
+ *              `enc` llega ya cifrado y la escritura se lanza sin esperas: así dos cambios seguidos del
+ *              mismo documento salen en orden.
+ */
+function writeWithRev<T>(
+  db: Firestore,
+  dek: CryptoKey,
+  ref: DocumentReference,
+  ctx: string,
+  enc: string,
+  merge: (server: T) => T,
+): Promise<void> {
+  const key = revKey(ref)
+  if (rulesWithoutRev) return setDoc(ref, { enc })
+  const prevRev = docRevs.get(key) ?? ""
+  const rev = newRev()
+  docRevs.set(key, rev)
+  return setDoc(ref, { enc, rev, prevRev }).catch(async (error) => {
     if (errorCode(error) !== "permission-denied") throw error
-    // Otra revisión en el servidor: se vuelve a aplicar este cambio sobre ella.
     await runTransaction(db, async (tx) => {
-      const snap = await tx.get(householdRef(db, hid))
-      if (!snap.exists()) throw error
-      const server = await readHouseholdDoc(dek, hid, snap)
-      const config = mergeConfigChanges(server.config, prev.config, next.config)
-      const mergedEnc = await encryptJson(dek, { config, version }, context.household(hid))
+      const snap = await tx.get(ref)
+      const serverRev = snap.exists() ? snap.data().rev : undefined
+      if (typeof serverRev !== "string" || serverRev === prevRev) {
+        // No es un choque de revisiones: las reglas publicadas aún no las admiten.
+        rulesWithoutRev = true
+        docRevs.delete(key)
+        tx.set(ref, { enc })
+        return
+      }
+      const server = await decryptJson<T>(dek, snap.data()!.enc, ctx)
+      const merged = merge(server)
       const mergedRev = newRev()
-      householdRevByHid.set(hid, mergedRev)
-      tx.update(householdRef(db, hid), { enc: mergedEnc, rev: mergedRev, prevRev: server.rev })
+      docRevs.set(key, mergedRev)
+      tx.set(ref, { enc: await encryptJson(dek, merged, ctx), rev: mergedRev, prevRev: serverRev })
     })
   })
-  return { acknowledged }
 }
 
 /**
  * @function diffToOps
  * @description Convierte una diferencia en operaciones de escritura cifradas sobre el hogar (la
- *              configuración va aparte, ver `writeHouseholdConfig`). Las ediciones de transacciones
- *              que ya existían van en `updates`, cada una en su propio lote (ver `writeChanges`).
+ *              configuración va aparte, ver `writeHouseholdConfig`, y los informes y las metas también,
+ *              ver `writeWithRev`). Las ediciones de transacciones que ya existían van en `updates`,
+ *              cada una en su propio lote (ver `writeChanges`).
  */
 async function diffToOps(
   db: Firestore,
   hid: string,
   dek: CryptoKey,
   diff: AppDataDiff,
-): Promise<{ ops: BatchOp[]; updates: BatchOp[] }> {
+): Promise<{
+  ops: BatchOp[]
+  updates: { op: BatchOp; transaction: Transaction; enc: string }[]
+}> {
   const ops: BatchOp[] = []
-  const updates: BatchOp[] = []
+  const updates: { op: BatchOp; transaction: Transaction; enc: string }[] = []
   for (const t of diff.transactionsToSet) {
     const enc = await encryptJson(dek, t, context.transaction(t.id))
     ops.push((batch) => batch.set(doc(transactionsCol(db, hid), t.id), { enc }))
   }
   for (const t of diff.transactionsToUpdate) {
     const enc = await encryptJson(dek, t, context.transaction(t.id))
-    updates.push((batch) => batch.update(doc(transactionsCol(db, hid), t.id), { enc }))
+    updates.push({ op: (batch) => batch.update(doc(transactionsCol(db, hid), t.id), { enc }), transaction: t, enc })
   }
   for (const id of diff.transactionIdsToDelete) ops.push((batch) => batch.delete(doc(transactionsCol(db, hid), id)))
-  for (const r of diff.reportsToSet) {
-    const enc = await encryptJson(dek, r, context.report(r.id))
-    ops.push((batch) => batch.set(doc(reportsCol(db, hid), r.id), { enc }))
-  }
   for (const id of diff.reportIdsToDelete) ops.push((batch) => batch.delete(doc(reportsCol(db, hid), id)))
-  for (const g of diff.goalsToSet) {
-    const enc = await encryptJson(dek, g, context.goal(g.id))
-    ops.push((batch) => batch.set(doc(goalsCol(db, hid), g.id), { enc }))
-  }
   for (const id of diff.goalIdsToDelete) ops.push((batch) => batch.delete(doc(goalsCol(db, hid), id)))
   return { ops, updates }
 }
@@ -749,15 +903,62 @@ export async function writeChanges(
     ops.slice(i, i + BATCH_LIMIT).forEach((op) => op(batch))
     commits.push(batch.commit())
   }
+  // Informes y metas, cada uno con su revisión (3.21.0): si la pareja lo cambió a la vez, se mezcla.
+  const prevReports = new Map(storedPrev.reports.map((r) => [r.id, r]))
+  for (const r of diff.reportsToSet) {
+    const before = prevReports.get(r.id)
+    const enc = await encryptJson(dek, r, context.report(r.id))
+    commits.push(
+      writeWithRev(db, dek, doc(reportsCol(db, hid), r.id), context.report(r.id), enc, (server: StoredReport) =>
+        before ? mergeFieldChanges(server, before, r) : r,
+      ),
+    )
+  }
+  const prevGoals = new Map((storedPrev.goals ?? []).map((g) => [g.id, g]))
+  for (const g of diff.goalsToSet) {
+    const before = prevGoals.get(g.id)
+    const enc = await encryptJson(dek, g, context.goal(g.id))
+    commits.push(
+      writeWithRev(db, dek, doc(goalsCol(db, hid), g.id), context.goal(g.id), enc, (server: Goal) =>
+        before ? mergeGoalChanges(server, before, g) : g,
+      ),
+    )
+  }
   // Cada edición en su lote: si la pareja borró esa transacción, solo falla esa (y no reaparece).
-  for (const op of updates) {
+  for (const { op, transaction, enc } of updates) {
     const batch = writeBatch(db)
     op(batch)
-    commits.push(batch.commit().catch((error) => {
+    commits.push(batch.commit().catch(async (error) => {
       if (errorCode(error) !== "not-found") throw error
+      // 3.21.0: si no está porque su mes se archivó entre tanto (otro dispositivo, o esta edición se hizo
+      // sin conexión), la edición vuelve como documento suelto: al leer gana al archivo y la siguiente
+      // apertura la mete dentro (ver `lib/cloud/archive.ts`). Antes se perdía sin aviso.
+      if (await isInArchive(db, hid, dek, transaction)) {
+        await setDoc(doc(transactionsCol(db, hid), transaction.id), { enc })
+      }
     }))
   }
   return { acknowledged: Promise.all(commits).then(() => undefined), changed: true }
+}
+
+/**
+ * @function isInArchive
+ * @description Si la transacción está dentro del archivo de su mes en el servidor (y no borrada).
+ *              Solo se mira cuando una edición no encuentra su documento, que es raro: lee los informes.
+ */
+async function isInArchive(db: Firestore, hid: string, dek: CryptoKey, t: Transaction): Promise<boolean> {
+  const snap = await getDocs(reportsCol(db, hid))
+  for (const d of snap.docs) {
+    const raw = d.data() as { enc?: string }
+    if (typeof raw.enc !== "string") continue
+    try {
+      const report = await decryptJson<StoredReport>(dek, raw.enc, context.report(d.id))
+      if (reportMonth(report) === transactionMonth(t)) return Boolean(report.archive?.some((a) => a.id === t.id))
+    } catch {
+      // Un informe ilegible no decide nada: se mira el siguiente.
+    }
+  }
+  return false
 }
 
 /**
@@ -767,12 +968,16 @@ export async function writeChanges(
  *              si se corta a medias, el archivo ya manda y la próxima apertura termina de borrar.
  */
 async function commitArchivePlan(db: Firestore, hid: string, dek: CryptoKey, plan: ArchivePlan): Promise<void> {
-  const reportOps: BatchOp[] = []
-  for (const r of plan.reportsToWrite) {
-    const enc = await encryptJson(dek, r, context.report(r.id))
-    reportOps.push((batch) => batch.set(doc(reportsCol(db, hid), r.id), { enc }))
-  }
-  await commitInChunks(db, reportOps)
+  // Con revisión (3.21.0): si la pareja cambió el informe entre tanto, falla y no se borra nada; la
+  // próxima apertura lo vuelve a intentar con lo nuevo.
+  const encrypted = await Promise.all(plan.reportsToWrite.map((r) => encryptJson(dek, r, context.report(r.id))))
+  await Promise.all(
+    plan.reportsToWrite.map((r, i) =>
+      writeWithRev<StoredReport>(db, dek, doc(reportsCol(db, hid), r.id), context.report(r.id), encrypted[i], () => {
+        throw new Error(`Report ${r.id} changed while archiving`)
+      }),
+    ),
+  )
   await commitInChunks(
     db,
     plan.transactionIdsToDelete.map((id) => (batch: WriteBatch) => batch.delete(doc(transactionsCol(db, hid), id))),
@@ -788,6 +993,8 @@ async function commitArchivePlan(db: Firestore, hid: string, dek: CryptoKey, pla
  * @description Crea un hogar con el usuario como único miembro (Persona 1): genera la clave del
  *              hogar, la envuelve con su contraseña maestra y sube los datos iniciales cifrados
  *              (vacíos o los que había en este dispositivo).
+ * @param onCreated - Recibe el código de recuperación en cuanto el hogar existe, antes de subir los datos
+ *        (3.21.0): si la subida falla, el código ya se ha enseñado. Antes solo llegaba al terminar bien.
  * @returns El id del hogar y el código de recuperación (para mostrarlo una sola vez).
  */
 export async function createHousehold(
@@ -796,6 +1003,7 @@ export async function createHousehold(
   email: string,
   initial: AppData,
   masterPassword: string,
+  onCreated?: (recoveryCode: string) => void,
 ): Promise<{ householdId: string; recoveryCode: string }> {
   const hid = doc(collection(db, "households")).id
   const dek = await generateDek()
@@ -822,6 +1030,7 @@ export async function createHousehold(
   batch.set(recoveryRef(db, hid, uid), recovery.wrapped)
   batch.set(userRef(db, uid), { householdId: hid, ...masterCheckFields() }, { merge: true })
   await batch.commit()
+  onCreated?.(recovery.code)
 
   // 2. Los datos, cifrados y en lotes (pueden ser cientos de transacciones).
   const empty: AppData = { transactions: [], reports: [], config: initial.config, version: initial.version }
