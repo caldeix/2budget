@@ -76,6 +76,8 @@ interface TransactionFormProps {
   nameSuggestions?: NameSuggestion[]
   categories: Category[]
   minDate?: string
+  /** Si una fecha cae en un mes cerrado (3.18.2): no se puede pasar una transacción a él. */
+  isDateLocked?: (date: string) => boolean
   viewerRole?: "person1" | "person2" | null
   /** Etiquetas ya usadas, para sugerirlas (3.10.0, ver `lib/tags.ts`). */
   tagSuggestions?: string[]
@@ -99,6 +101,7 @@ export function TransactionForm({
   nameSuggestions = [],
   categories,
   minDate,
+  isDateLocked,
   viewerRole,
   tagSuggestions = [],
 }: TransactionFormProps) {
@@ -155,6 +158,11 @@ export function TransactionForm({
   // Fecha mínima efectiva: al editar, la fecha que ya tenía la transacción no se rechaza.
   const effectiveMinDate = minDate && transaction && transaction.date < minDate ? transaction.date : minDate
   const isDateTooEarly = effectiveMinDate !== undefined && formData.date < effectiveMinDate
+  // Tampoco se puede pasar a un mes ya cerrado (sí dejarla en el que estaba).
+  const isDateInClosedMonth =
+    !isDateTooEarly &&
+    formData.date.slice(0, 7) !== transaction?.date.slice(0, 7) &&
+    Boolean(isDateLocked?.(formData.date))
 
   /**
    * `useEffect` para inicializar el formulario cuando se abre el modal
@@ -511,6 +519,9 @@ export function TransactionForm({
                 adelante.
               </p>
             )}
+            {isDateInClosedMonth && (
+              <p className="mt-1 text-xs text-destructive">Ese mes ya está cerrado: elige una fecha de un mes abierto.</p>
+            )}
           </div>
         </div>
 
@@ -578,7 +589,7 @@ export function TransactionForm({
           <Button type="button" variant="outline" onClick={onClose}>
             Cancelar
           </Button>
-          <Button type="submit" disabled={!formData.name || formData.amount < 0 || isDateTooEarly}>
+          <Button type="submit" disabled={!formData.name || formData.amount < 0 || isDateTooEarly || isDateInClosedMonth}>
             {transaction ? "Actualizar" : "Crear"} {/* Texto del botón cambia según si es edición o creación. */}
           </Button>
         </div>

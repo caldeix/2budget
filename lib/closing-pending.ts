@@ -6,13 +6,16 @@
  *              decide qué pasa con cada gasto o aportación sin pagar:
  *
  *              - «paid»: ya está pagado (se marca).
- *              - «move»: llega tarde; pasa al día 1 del mes siguiente, aún pendiente.
+ *              - «move»: llega tarde; pasa al día 1 del mes siguiente, aún pendiente. Si ese mes ya está
+ *                cerrado, al primero que siga abierto (3.18.2): el dinero real de un mes cerrado ya lo
+ *                tiene en cuenta, y volvería a descontarse.
  *              - «drop»: no se pagará. Un gasto fijo se queda a 0 € (sigue en el mes y se copia a los
  *                siguientes); un gasto variable o una aportación se borra.
  */
 
 import type { Transaction } from "@/types"
 import { isPayable } from "@/lib/aggregations"
+import { getNextMonthYear } from "@/lib/utils"
 
 export type PendingDecision = "paid" | "move" | "drop"
 
@@ -28,18 +31,21 @@ export function dropActionFor(t: Pick<Transaction, "type" | "category">): DropAc
   return t.type === "expense" && t.category === "fixed" ? "zero" : "delete"
 }
 
-/** La misma fecha llevada al día 1 del mes siguiente (conserva la hora, si la hay). */
-export function nextMonthFirstDay(date: string): string {
-  const year = Number(date.slice(0, 4))
-  const month = Number(date.slice(5, 7))
-  const next = month === 12 ? { year: year + 1, month: 1 } : { year, month: month + 1 }
-  return `${next.year}-${String(next.month).padStart(2, "0")}-01${date.slice(10)}`
+/** El primer mes sin cerrar después del indicado: a él pasan los pendientes que llegan tarde. */
+export function nextOpenMonth(
+  month: number,
+  year: number,
+  isClosed: (month: number, year: number) => boolean,
+): { month: number; year: number } {
+  let next = getNextMonthYear(month, year)
+  while (isClosed(next.month, next.year)) next = getNextMonthYear(next.month, next.year)
+  return next
 }
 
 export interface PendingPlan {
   /** A marcar como pagadas. */
   paid: string[]
-  /** A pasar al mes siguiente: id → fecha nueva. */
+  /** A pasar de mes: id → fecha nueva. */
   moved: { id: string; date: string }[]
   /** Fijos que se quedan a 0 € (y pagados). */
   zeroed: string[]
@@ -51,13 +57,19 @@ export interface PendingPlan {
  * @function planPending
  * @description Convierte las decisiones de la ventana en los cambios a hacer. Lo que no tenga
  *              decisión no se toca.
+ * @param target - El mes al que pasa lo que llega tarde (ver `nextOpenMonth`).
  */
-export function planPending(pending: Transaction[], decisions: Record<string, PendingDecision>): PendingPlan {
+export function planPending(
+  pending: Transaction[],
+  decisions: Record<string, PendingDecision>,
+  target: { month: number; year: number },
+): PendingPlan {
+  const firstDay = `${target.year}-${String(target.month).padStart(2, "0")}-01`
   const plan: PendingPlan = { paid: [], moved: [], zeroed: [], deleted: [] }
   for (const t of pending) {
     const decision = decisions[t.id]
     if (decision === "paid") plan.paid.push(t.id)
-    else if (decision === "move") plan.moved.push({ id: t.id, date: nextMonthFirstDay(t.date) })
+    else if (decision === "move") plan.moved.push({ id: t.id, date: `${firstDay}${t.date.slice(10)}` }) // Conserva la hora, si la hay.
     else if (decision === "drop") (dropActionFor(t) === "zero" ? plan.zeroed : plan.deleted).push(t.id)
   }
   return plan

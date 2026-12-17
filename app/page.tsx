@@ -70,7 +70,7 @@ import { APP_VERSION, isOlderVersion } from "@/lib/app-version"
 import { ConfirmCopyModal } from "@/components/confirm-copy-modal"
 import { PaidReconciliationModal } from "@/components/paid-reconciliation-modal"
 import { PendingAtCloseModal } from "@/components/pending-at-close-modal"
-import { pendingAtClose, planPending, type PendingDecision } from "@/lib/closing-pending"
+import { nextOpenMonth, pendingAtClose, planPending, type PendingDecision } from "@/lib/closing-pending"
 import { AccountModal } from "@/components/account-modal"
 import { CloudStatus } from "@/components/cloud-status"
 import { VaultUnlock } from "@/components/vault-unlock"
@@ -242,17 +242,18 @@ export default function HomePage() {
   // Un mes pasado con informe está cerrado: sus transacciones son de solo lectura. Para cambiar
   // algo se borra su informe (si es el último), y el mes vuelve a quedar abierto.
   const isSelectedMonthLocked = !!existingReportForSelectedMonth && !isSelectedMonthCurrent && !isSelectedMonthFuture
-  // Una transacción es de solo lectura si su mes es pasado y tiene informe (para los resultados
-  // de otros meses al buscar).
-  const isTransactionLocked = useCallback(
-    (t: Transaction) => {
-      const month = Number(t.date.slice(5, 7))
-      const year = Number(t.date.slice(0, 4))
+  // Si una fecha cae en un mes pasado con informe.
+  const isDateLocked = useCallback(
+    (date: string) => {
+      const month = Number(date.slice(5, 7))
+      const year = Number(date.slice(0, 4))
       const isPast = year < actualCurrentYear || (year === actualCurrentYear && month < actualCurrentMonth)
       return isPast && !!getExistingReport(month, year)
     },
     [actualCurrentMonth, actualCurrentYear, getExistingReport],
   )
+  // Una transacción es de solo lectura si lo es su mes (para los resultados de otros meses al buscar).
+  const isTransactionLocked = useCallback((t: Transaction) => isDateLocked(t.date), [isDateLocked])
   // Solo el último informe se puede borrar (p. ej. si se cerró el mes sin querer).
   const latestReportId = sortReportsDesc(data.reports)[0]?.id ?? null
   const cumulativeBalances = useMemo(() => calculateCumulativeBalances(data.transactions), [data.transactions])
@@ -482,8 +483,11 @@ export default function HomePage() {
     else setIsReportModalOpen(true)
   }
 
+  // A qué mes pasa lo que llega tarde: el primero sin cerrar (ver `nextOpenMonth`).
+  const pendingMoveTo = nextOpenMonth(monthToCloseReport, yearToCloseReport, (m, y) => Boolean(getExistingReport(m, y)))
+
   const handlePendingConfirm = (decisions: Record<string, PendingDecision>) => {
-    const plan = planPending(pendingToClose ?? [], decisions)
+    const plan = planPending(pendingToClose ?? [], decisions, pendingMoveTo)
     if (plan.paid.length) setTransactionsPaid(plan.paid, true)
     for (const { id, date } of plan.moved) updateTransaction(id, { date })
     for (const id of plan.zeroed) updateTransaction(id, { amount: 0 })
@@ -1130,6 +1134,7 @@ export default function HomePage() {
         nameSuggestions={nameSuggestions}
         categories={categoriesOf(data.config)}
         minDate={minTransactionDate}
+        isDateLocked={isDateLocked}
         viewerRole={viewerRole}
         tagSuggestions={tagSuggestions}
       />
@@ -1138,6 +1143,7 @@ export default function HomePage() {
         isOpen={pendingToClose !== null}
         month={monthToCloseReport}
         year={yearToCloseReport}
+        moveTo={pendingMoveTo}
         pending={pendingToClose ?? []}
         onCancel={() => setPendingToClose(null)}
         onConfirm={handlePendingConfirm}
