@@ -2,7 +2,7 @@
  * @file components/app-tour.tsx
  * @description Tour guiado de bienvenida. Resalta cada parte de la app con un borde dorado,
  *              oscurece el resto y muestra un tooltip con lo que hace, el paso ("3/14") y el
- *              botón "Siguiente" ("Finalizar" en el último). No se puede saltar ni cerrar, y
+ *              botón "Siguiente" ("Finalizar" en el último), con "Saltar" al lado (3.20.0), y
  *              mientras dura no se puede tocar la app (la capa de encima recoge los clics).
  *
  *              Cada paso apunta a un elemento con `data-tour="…"`. Si hay varios (p. ej. la fila
