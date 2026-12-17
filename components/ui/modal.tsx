@@ -16,6 +16,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react"
 import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { X } from "lucide-react" // Icono de cierre.
 import { Button } from "@/components/ui/button"
+import { registerModal } from "@/lib/modal-history" // El botón Atrás cierra la ventana.
 import { cn } from "@/lib/utils" // Utilidad para combinar clases de Tailwind CSS.
 
 /**
@@ -106,6 +107,13 @@ export function Modal({ isOpen, onClose, title, children, size = "md", dismissib
   useEffect(() => {
     if (!isOpen) setIsAskingDiscard(false)
   }, [isOpen])
+  // Botón Atrás del móvil (3.19.0). Con una ref: lo que hace al cerrar cambia en cada render.
+  const requestCloseRef = useRef(requestClose)
+  requestCloseRef.current = dismissible ? requestClose : () => undefined
+  useEffect(() => {
+    if (!isOpen || nonModal) return
+    return registerModal(() => requestCloseRef.current())
+  }, [isOpen, nonModal])
   // Mientras se pregunta, lo de detrás no se puede tocar ni tabular.
   useEffect(() => {
     bodyRef.current?.toggleAttribute("inert", isAsking)
