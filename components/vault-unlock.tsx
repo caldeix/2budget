@@ -32,6 +32,8 @@ interface VaultUnlockProps {
 export function VaultUnlock({ session, vault, onRecoveryCode }: VaultUnlockProps) {
   const [password, setPassword] = useState("")
   const [error, setError] = useState<string | null>(null)
+  // Aparte: se enseña junto al botón de cerrar sesión, no en el formulario.
+  const [signOutError, setSignOutError] = useState<string | null>(null)
   const [isBusy, setIsBusy] = useState(false)
   const [showForgotten, setShowForgotten] = useState(false)
   const [isConfirmingLeave, setIsConfirmingLeave] = useState(false)
@@ -183,7 +185,7 @@ export function VaultUnlock({ session, vault, onRecoveryCode }: VaultUnlockProps
             </div>
           )}
           {session.services && (
-            <SignOutButton services={session.services}>
+            <SignOutButton services={session.services} onError={(err) => setSignOutError(getErrorMessage(err))}>
               {(start) => (
                 <button
                   type="button"
@@ -194,6 +196,11 @@ export function VaultUnlock({ session, vault, onRecoveryCode }: VaultUnlockProps
                 </button>
               )}
             </SignOutButton>
+          )}
+          {signOutError && (
+            <p role="alert" className="text-sm text-destructive">
+              {signOutError}
+            </p>
           )}
         </div>
       </div>

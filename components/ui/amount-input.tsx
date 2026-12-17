@@ -91,7 +91,9 @@ export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
     const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
       e.target.setCustomValidity("")
       // Normaliza "12," -> "12,00" y "12.3" -> "12,30" al salir del campo.
-      setDraft(formatAmountForInput(parseAmountInput(draft), { emptyWhenZero }))
+      // Un 0 escrito a propósito se queda; vacío solo si no se ha escrito nada.
+      const isBlank = draft.trim() === ""
+      setDraft(formatAmountForInput(parseAmountInput(draft), { emptyWhenZero: emptyWhenZero && isBlank }))
       onBlur?.(e)
     }
 

@@ -9,7 +9,7 @@
 [![Autor: caldeix](https://img.shields.io/badge/autor-caldeix-181717?logo=github&logoColor=white)](https://github.com/caldeix)
 [![© 2026 Caldeix](https://img.shields.io/badge/%C2%A9_2026-Caldeix-D4AF37)](LICENSE)
 
-![Version](https://img.shields.io/badge/Version-3.18.2-gold.svg)
+![Version](https://img.shields.io/badge/Version-3.19.0-gold.svg)
 ![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=next.js&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
@@ -56,6 +56,18 @@ Sin servidor propio: la web es estática (GitHub Pages) y los datos se guardan e
 ---
 
 ## Changelog
+
+### v3.19.0 — Nada se pierde por descuido
+
+- **Deshacer un borrado** — Al borrar un movimiento, el aviso lleva «Deshacer» durante unos segundos y lo deja tal como estaba
+- **No perder lo escrito** — Cerrar con Escape, el fondo o la X una ventana con algo escrito pregunta antes de descartarlo
+- **Botón Atrás del móvil** — Cierra la ventana abierta en vez de salir de la app
+- **Cierre de mes más seguro** — El dinero real empieza vacío y hay que escribirlo, se avisa si un ajuste es muy grande para lo movido en el mes y un mensaje confirma que se ha guardado. Lo que se está escribiendo ya no se borra si llegan cambios de la pareja
+- **Importar sin sustos** — Un archivo con huecos (categorías, fechas que no existen, transacciones sin nombre) se rechaza entero antes de sustituir nada, e importar ya no cambia lo que la pareja tiene oculto
+- **Datos dañados** — Si lo guardado en el navegador no se puede leer, se aparta y se puede descargar, en vez de perderse con el siguiente guardado
+- Si cambia el mes con la app abierta, al volver a ella se ve el mes nuevo
+- El aviso de «Eliminar todos los datos» dice lo que se borra y lo que se conserva, el CSV anual no deja pasar fórmulas, y la copia del mes usa plurales correctos y un botón normal
+- SemVer: 3.18.2 → 3.19.0 (MINOR)
 
 ### v3.18.2 — Datos y cierres que cuadran
 

@@ -8,21 +8,35 @@
 
 const TYPES = new Set(["income", "expense", "contribution"])
 const OWNERS = new Set(["person1", "person2", "both"])
-const DATE = /^\d{4}-\d{2}-\d{2}/
+const DATE = /^(\d{4})-(\d{2})-(\d{2})/
+const CATEGORY_KINDS = new Set(["expense", "income"])
 // Problemas que se enseñan como ejemplo (el resto se cuentan).
 const MAX_EXAMPLES = 3
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
 const isAmount = (value: unknown) => typeof value === "number" && Number.isFinite(value)
 
+/** Fecha que existe de verdad: "2026-02-30" o "2026-99-99" no valen (3.19.0). */
+function isRealDate(value: unknown): boolean {
+  const match = typeof value === "string" ? DATE.exec(value) : null
+  if (!match) return false
+  const [year, month, day] = match.slice(1).map(Number)
+  return month >= 1 && month <= 12 && day >= 1 && day <= new Date(year, month, 0).getDate()
+}
+
 /** Qué le falta a una transacción, o `null` si se puede usar. */
 function transactionProblem(t: unknown): string | null {
   if (!isObject(t)) return "no es una transacción"
   if (typeof t.id !== "string" || !t.id) return "no tiene id"
   if (typeof t.type !== "string" || !TYPES.has(t.type)) return "tiene un tipo desconocido"
-  if (typeof t.date !== "string" || !DATE.test(t.date)) return "no tiene una fecha válida"
+  if (typeof t.name !== "string") return "no tiene nombre"
+  if (!isRealDate(t.date)) return "no tiene una fecha válida"
   if (!isAmount(t.amount)) return "no tiene un importe numérico"
   if (typeof t.owner !== "string" || !OWNERS.has(t.owner)) return "no tiene a quién corresponde"
+  const share = t.person1Percentage
+  if (share !== undefined && share !== null && (!isAmount(share) || (share as number) < 0 || (share as number) > 100)) {
+    return "tiene un reparto que no es un porcentaje"
+  }
   if (t.tag !== undefined && typeof t.tag !== "string") return "tiene una etiqueta que no es texto"
   return null
 }
@@ -55,6 +69,30 @@ function goalProblem(g: unknown): string | null {
   return null
 }
 
+/** Límites por categoría: categoría → importe. */
+const isLimits = (value: unknown) => isObject(value) && !Array.isArray(value) && Object.values(value).every(isAmount)
+
+/** Qué tiene mal la configuración (3.19.0), o `null` si se puede usar. Lo que falta toma su valor por defecto. */
+function configProblem(config: Record<string, unknown>): string | null {
+  for (const field of ["person1Name", "person2Name"]) {
+    if (config[field] !== undefined && typeof config[field] !== "string") return "los nombres no son texto"
+  }
+  if (config.categories !== undefined) {
+    if (!Array.isArray(config.categories)) return "las categorías no son una lista"
+    const isCategory = (c: unknown) =>
+      isObject(c) && typeof c.id === "string" && Boolean(c.id) && typeof c.name === "string" && CATEGORY_KINDS.has(c.kind as string)
+    if (!config.categories.every(isCategory)) return "hay una categoría incompleta"
+  }
+  if (config.budgets !== undefined && !isLimits(config.budgets)) return "los presupuestos no son válidos"
+  if (config.budgetsByOwner !== undefined) {
+    const byOwner = config.budgetsByOwner
+    if (!isObject(byOwner) || !Object.values(byOwner).every((limits) => limits === undefined || isLimits(limits))) {
+      return "los presupuestos no son válidos"
+    }
+  }
+  return null
+}
+
 /** Nombre para enseñar en el mensaje. */
 function label(item: unknown, fallback: string): string {
   if (isObject(item) && typeof item.name === "string" && item.name) return `"${item.name}"`
@@ -72,7 +110,11 @@ export function validateImportedData(raw: unknown): string | null {
   if (!isObject(raw)) return "El archivo no contiene datos de 2Budget."
   if (raw.transactions !== undefined && !Array.isArray(raw.transactions)) return "Las transacciones del archivo no son una lista."
   if (raw.reports !== undefined && !Array.isArray(raw.reports)) return "Los informes del archivo no son una lista."
-  if (raw.config !== undefined && !isObject(raw.config)) return "La configuración del archivo no es válida."
+  if (raw.config !== undefined) {
+    if (!isObject(raw.config) || Array.isArray(raw.config)) return "La configuración del archivo no es válida."
+    const problem = configProblem(raw.config)
+    if (problem) return `No se ha importado nada: en la configuración del archivo, ${problem}.`
+  }
   if (raw.goals !== undefined && !Array.isArray(raw.goals)) return "Las metas del archivo no son una lista."
   if (raw.transactions === undefined && raw.reports === undefined) return "El archivo no contiene transacciones ni informes."
 

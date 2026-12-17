@@ -13,7 +13,7 @@
 
 import type React from "react"
 
-import { useState, useEffect, useMemo } from "react"
+import { useState, useEffect, useMemo, useRef } from "react"
 import type { Transaction, TransactionFormData } from "@/types"
 import { Modal } from "@/components/ui/modal" // Componente base del modal.
 import { Button } from "@/components/ui/button" // Componente de botón.
@@ -164,6 +164,10 @@ export function TransactionForm({
     formData.date.slice(0, 7) !== transaction?.date.slice(0, 7) &&
     Boolean(isDateLocked?.(formData.date))
 
+  // Cómo estaba el formulario al abrirlo, para saber si hay algo escrito sin guardar (3.19.0).
+  const initialFormRef = useRef(formData)
+  const hasUnsavedChanges = JSON.stringify(formData) !== JSON.stringify(initialFormRef.current)
+
   /**
    * `useEffect` para inicializar el formulario cuando se abre el modal
    * o cuando se proporciona una transacción para editar.
@@ -171,7 +175,7 @@ export function TransactionForm({
   useEffect(() => {
     if (transaction) {
       // Si hay una transacción para editar, precarga sus datos en el formulario.
-      setFormData({
+      initialFormRef.current = {
         type: transaction.type,
         category: transaction.category,
         name: transaction.name,
@@ -183,11 +187,11 @@ export function TransactionForm({
         nonComputable: transaction.nonComputable || false,
         categoryId: transaction.categoryId,
         tag: transaction.tag ?? "",
-      })
+      }
       setCategoryTouched(true)
     } else {
       // Si no hay transacción (es una nueva), reinicia el formulario a sus valores por defecto.
-      setFormData({
+      initialFormRef.current = {
         type: "expense",
         category: "variable",
         name: "",
@@ -199,9 +203,10 @@ export function TransactionForm({
         nonComputable: false,
         categoryId: undefined,
         tag: "",
-      })
+      }
       setCategoryTouched(false)
     }
+    setFormData(initialFormRef.current)
   }, [transaction, isOpen, defaultOwner, defaultPerson1Percentage]) // Se ejecuta al abrir, al cambiar la transacción o el modo.
 
   // Sugerencias de nombre: las del mismo tipo que contienen lo escrito (sin contar el nombre exacto).
@@ -317,7 +322,7 @@ export function TransactionForm({
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={transaction ? "Editar Transacción" : "Nueva Transacción"} size="md">
+    <Modal isOpen={isOpen} onClose={onClose} title={transaction ? "Editar Transacción" : "Nueva Transacción"} size="md" hasUnsavedChanges={hasUnsavedChanges}>
       <form onSubmit={handleSubmit} className="p-6 space-y-6">
         {/* Tipo (ingreso, gasto fijo o variable: `type` + `category` en un solo selector) y Categoría */}
         <div data-tour="form-type" className="grid grid-cols-2 gap-4">

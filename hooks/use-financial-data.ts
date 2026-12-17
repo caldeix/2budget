@@ -62,6 +62,7 @@ export interface CloudTarget {
  * @property {(transaction: TransactionFormData) => void} addTransaction - Añade una nueva transacción.
  * @property {(id: string, updates: Partial<Transaction>) => void} updateTransaction - Actualiza una transacción existente.
  * @property {(id: string) => void} deleteTransaction - Elimina una transacción por su ID.
+ * @property {(transaction: Transaction) => void} restoreTransaction - Deshace el borrado de una transacción.
  * @property {(config: AppConfig) => void} updateConfig - Actualiza la configuración de la aplicación.
  * @property {(reportBaseData: Omit<MonthlyReport, "id" | "createdAt" | "transactions" | "totalIncome" | "totalExpenses" | "person1Income" | "person2Income" | "person1Expenses" | "person2Expenses">, adjustmentsToCreate: Omit<Transaction, "id" | "createdAt">[], existingReportId?: string) => void} createOrUpdateReport - Crea un nuevo informe mensual o actualiza uno existente, incluyendo la creación de transacciones de ajuste.
  * @property {(month: number, year: number) => Transaction[]} getTransactionsForMonth - Obtiene todas las transacciones para un mes y año específicos.
@@ -415,6 +416,20 @@ export function useFinancialData(
   }, [commit])
 
   /**
+   * @function restoreTransaction
+   * @description Deshace un borrado (3.19.0): vuelve a poner la transacción tal como estaba, con su mismo
+   *              id. Si ya está (p. ej. se ha pulsado dos veces), no hace nada.
+   * @param {Transaction} transaction - La transacción borrada.
+   */
+  const restoreTransaction = useCallback((transaction: Transaction) => {
+    commit((prevData) =>
+      prevData.transactions.some((t) => t.id === transaction.id)
+        ? prevData
+        : { ...prevData, transactions: [transaction, ...prevData.transactions] },
+    )
+  }, [commit])
+
+  /**
    * @function updateConfig
    * @description Actualiza la configuración de la aplicación.
    * @param {AppConfig} config - El nuevo objeto de configuración.
@@ -701,6 +716,7 @@ export function useFinancialData(
     applyCategoryToName,
     setTransactionsPaid,
     deleteTransaction,
+    restoreTransaction,
     updateConfig,
     createOrUpdateReport,
     deleteReport,

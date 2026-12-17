@@ -58,6 +58,18 @@ interface UseCopyPreviousMonthOptions {
   viewer?: Person | null
 }
 
+/** Lo que se copia, solo lo que hay y en su número: «2 gastos fijos y 1 ingreso» (3.19.0). */
+export function describeCopy(counts: { expenseCount: number; incomeCount: number; contributionCount?: number }): string {
+  const parts = [
+    { count: counts.expenseCount, one: "gasto fijo", many: "gastos fijos" },
+    { count: counts.incomeCount, one: "ingreso", many: "ingresos" },
+    { count: counts.contributionCount ?? 0, one: "aportación", many: "aportaciones" },
+  ]
+  return new Intl.ListFormat("es", { type: "conjunction" }).format(
+    parts.filter(({ count }) => count > 0).map(({ count, one, many }) => `${count} ${count === 1 ? one : many}`),
+  )
+}
+
 export function useCopyPreviousMonth({
   selectedMonth,
   selectedYear,
@@ -153,11 +165,8 @@ export function useCopyPreviousMonth({
       const contributionCount = transactionsToCopy.filter(isCopyableContribution).length
       setIsConfirmOpen(false)
       setTransactionsToCopy([])
-      const copied =
-        contributionCount > 0
-          ? `${expenseCount} gastos fijos, ${incomeCount} ingresos y ${contributionCount} aportaciones`
-          : `${expenseCount} gastos fijos y ${incomeCount} ingresos`
-      onFlash({ text: `${copied} copiados a ${getMonthName(selectedMonth)} ${selectedYear}`, tone: "success" })
+      const copied = describeCopy({ expenseCount, incomeCount, contributionCount })
+      onFlash({ text: `Copiado a ${getMonthName(selectedMonth)} ${selectedYear}: ${copied}.`, tone: "success" })
     },
     [transactionsToCopy, selectedMonth, selectedYear, addTransaction, onFlash],
   )

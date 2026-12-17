@@ -59,6 +59,7 @@ import { FloatingActions } from "@/components/floating-actions"
 import { CumulativeBalanceCard } from "@/components/cumulative-balance-card"
 import { DocumentationModal } from "@/components/documentation-modal"
 import { UpdateNotice, UpdateRequired } from "@/components/update-notice"
+import { UnreadableDataNotice } from "@/components/unreadable-data-notice"
 import { LocalStorageNotice } from "@/components/local-storage-notice"
 import { IosInstallNotice } from "@/components/ios-install-notice"
 import { ClosingReminder } from "@/components/closing-reminder"
@@ -127,6 +128,7 @@ export default function HomePage() {
     applyCategoryToName,
     setTransactionsPaid,
     deleteTransaction,
+    restoreTransaction,
     updateConfig,
     createOrUpdateReport,
     deleteReport,
@@ -471,6 +473,18 @@ export default function HomePage() {
     setIsTransactionFormOpen(true)
   }
 
+  // Borrar no pide confirmación, pero se puede deshacer desde el aviso (3.19.0).
+  const handleDeleteTransaction = (id: string) => {
+    const deleted = data.transactions.find((t) => t.id === id)
+    if (!deleted || isTourActive) return
+    deleteTransaction(id)
+    setFlash({
+      text: `«${deleted.name}» borrado.`,
+      tone: "success",
+      action: { label: "Deshacer", onClick: () => restoreTransaction(deleted) },
+    })
+  }
+
   const handleCloseTransactionForm = () => {
     setIsTransactionFormOpen(false)
     setEditingTransaction(null)
@@ -569,7 +583,10 @@ export default function HomePage() {
           : "Informe guardado. La compartida volverá a cuadrar al cerrar el próximo mes con su saldo real.",
         tone: "warning",
       })
-    } else setFlash(null) // Si este era el cierre que pedía actualizar un aviso anterior, ya está hecho.
+    } else if (!isTourActive) {
+      // También quita el aviso de un cierre anterior que pedía actualizar este.
+      setFlash({ text: `${formatMonthYear(month, year)} ${existingReport ? "actualizado" : "cerrado"}.`, tone: "success" })
+    }
   }
 
   const handleViewReport = (report: MonthlyReport) => {
@@ -587,7 +604,13 @@ export default function HomePage() {
     }
     const hadData = hasAppData(data)
     if (hadData) downloadAppData(data, "antes-de-importar")
-    replaceAllData(imported.data)
+    // En un hogar, lo que cada persona oculta lo decide ella: un archivo no lo cambia (3.19.0).
+    const config = { ...imported.data.config }
+    if (cloudTarget) {
+      if (data.config.hideIndividualFromPartner) config.hideIndividualFromPartner = data.config.hideIndividualFromPartner
+      else delete config.hideIndividualFromPartner
+    }
+    replaceAllData({ ...imported.data, config })
     setFlash({
       text: hadData ? "Datos importados. Se ha descargado una copia de los anteriores." : "Datos importados.",
       tone: "success",
@@ -630,6 +653,28 @@ export default function HomePage() {
     finishReconcile()
   }
 
+  // La app puede pasar días abierta en el móvil (3.19.0): al volver a ella, si ha cambiado el mes, se pasa
+  // al nuevo (si se estaba viendo el que era el actual) y se vuelve a ofrecer lo del mes que termina.
+  const knownMonthRef = useRef({ month: actualCurrentMonth, year: actualCurrentYear })
+  const [monthChanges, setMonthChanges] = useState(0)
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState !== "visible") return
+      const known = knownMonthRef.current
+      const now = { month: getCurrentMonth(), year: getCurrentYear() }
+      if (now.month === known.month && now.year === known.year) return
+      knownMonthRef.current = now
+      if (selectedMonth === known.month && selectedYear === known.year) {
+        setSelectedMonth(now.month)
+        setSelectedYear(now.year)
+      }
+      hasCheckedMonthChange.current = false
+      setMonthChanges((count) => count + 1)
+    }
+    document.addEventListener("visibilitychange", handleVisibility)
+    return () => document.removeEventListener("visibilitychange", handleVisibility)
+  }, [selectedMonth, selectedYear])
+
   // Detección de cambio de mes real: al abrir la app en un mes de calendario nuevo,
   // ofrece reconciliar (marcar pagados) los gastos del mes que se acaba de cerrar.
   // Espera a que los datos estén cargados: en la nube llegan después del primer render.
@@ -637,6 +682,8 @@ export default function HomePage() {
   useEffect(() => {
     // En el emulador no se pregunta por los pagos del mes anterior (ni se apunta el mes visto).
     if (isLoading || isEmulator || hasCheckedMonthChange.current) return
+    // Con otra ventana abierta no se interrumpe: se preguntará la próxima vez que se abra la app.
+    if (monthChanges > 0 && isAnyModalOpen) return
     hasCheckedMonthChange.current = true
 
     const now = new Date()
@@ -664,9 +711,9 @@ export default function HomePage() {
         setLastSeenMonth(currentKey)
       }
     }
-    // Se ejecuta una sola vez, cuando terminan de cargar los datos.
+    // Se ejecuta cuando terminan de cargar los datos y si cambia el mes con la app abierta.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLoading])
+  }, [isLoading, monthChanges])
 
   // --- Tour de bienvenida ---
   // Se muestra una sola vez por usuario: queda marcado en su perfil (en todos sus dispositivos)
@@ -898,6 +945,7 @@ export default function HomePage() {
       )}
 
       {/* Modo local: los datos solo están en este navegador (ver `LocalStorageNotice`). */}
+      {!cloudTarget && !isTourActive && !isEmulator && <UnreadableDataNotice />}
       {!cloudTarget && !isTourActive && !isEmulator && <LocalStorageNotice />}
       {/* Con cuenta: cómo instalarla en iPhone (Safari no lo ofrece solo). */}
       {cloudTarget && !isTourActive && <IosInstallNotice />}
@@ -1071,7 +1119,7 @@ export default function HomePage() {
               person1Name={data.config.person1Name}
               person2Name={data.config.person2Name}
               onEdit={handleEditTransaction}
-              onDelete={deleteTransaction}
+              onDelete={handleDeleteTransaction}
               onTogglePaid={(id, paid) => setTransactionsPaid([id], paid)}
               selectedMonth={selectedMonth}
               selectedYear={selectedYear}
@@ -1183,6 +1231,7 @@ export default function HomePage() {
           person2Name={data.config.person2Name}
           existingReport={getExistingReport(monthToCloseReport, yearToCloseReport)}
           singleMode={data.config.singleMode}
+          startAtZero={isTourActive}
           allTransactions={closingTransactions}
           laterSharedReports={laterClosingsToUpdate(monthToCloseReport, yearToCloseReport)}
         />
