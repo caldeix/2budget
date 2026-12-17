@@ -521,6 +521,7 @@ export function subscribeHousehold(
   let liveFromServer = false
   let reportsFromServer = false
   let hasArchived = false
+  let hasReplayedConfig = false
   let active = true
   // Descifrar es asíncrono: una cola mantiene el orden de los snapshots.
   let queue = Promise.resolve()
@@ -576,6 +577,13 @@ export function subscribeHousehold(
           household = await readHouseholdDoc(dek, hid, snap)
           householdRevByHid.set(hid, household.rev)
           emit()
+          // Con lo del servidor, una vez por apertura: un cambio de configuración que quedó a medias.
+          if (!snap.metadata.fromCache && !hasReplayedConfig) {
+            hasReplayedConfig = true
+            replayPendingConfig(db, hid, dek, household.rev).catch((error) =>
+              console.error("Error replaying a pending settings change:", error),
+            )
+          }
         })
       },
       handleError,
@@ -669,23 +677,99 @@ async function writeHouseholdConfig(
   const rev = newRev()
   const prevRev = householdRevByHid.get(hid) ?? ""
   householdRevByHid.set(hid, rev)
+  // Se apunta en el dispositivo hasta que el servidor lo confirme (3.21.0, ver `replayPendingConfig`).
+  await savePendingConfig(dek, hid, prev.config, next.config, rev)
   const batch = writeBatch(db)
   batch.update(householdRef(db, hid), { enc, rev, prevRev })
-  const acknowledged = batch.commit().catch(async (error) => {
-    if (errorCode(error) !== "permission-denied") throw error
-    // Otra revisión en el servidor: se vuelve a aplicar este cambio sobre ella.
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(householdRef(db, hid))
-      if (!snap.exists()) throw error
-      const server = await readHouseholdDoc(dek, hid, snap)
-      const config = mergeConfigChanges(server.config, prev.config, next.config)
-      const mergedEnc = await encryptJson(dek, { config, version }, context.household(hid))
-      const mergedRev = newRev()
-      householdRevByHid.set(hid, mergedRev)
-      tx.update(householdRef(db, hid), { enc: mergedEnc, rev: mergedRev, prevRev: server.rev })
+  const acknowledged = batch
+    .commit()
+    .catch(async (error) => {
+      if (errorCode(error) !== "permission-denied") throw error
+      // Otra revisión en el servidor: se vuelve a aplicar este cambio sobre ella.
+      await mergeConfigOnServer(db, hid, dek, prev.config, next.config, version)
     })
-  })
+    .then(() => clearPendingConfig(hid, rev))
   return { acknowledged }
+}
+
+/** Aplica, en una transacción, los cambios de configuración de `prev` a `next` sobre lo del servidor. */
+async function mergeConfigOnServer(
+  db: Firestore,
+  hid: string,
+  dek: CryptoKey,
+  prev: AppConfig,
+  next: AppConfig,
+  version: number,
+): Promise<void> {
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(householdRef(db, hid))
+    if (!snap.exists()) throw new HouseholdError("El hogar ya no existe.")
+    const server = await readHouseholdDoc(dek, hid, snap)
+    const config = mergeConfigChanges(server.config, prev, next)
+    const mergedEnc = await encryptJson(dek, { config, version }, context.household(hid))
+    const mergedRev = newRev()
+    householdRevByHid.set(hid, mergedRev)
+    tx.update(householdRef(db, hid), { enc: mergedEnc, rev: mergedRev, prevRev: server.rev })
+  })
+}
+
+// Cambio de configuración pendiente (3.21.0). La mezcla con lo de la pareja (ver arriba) vivía solo en
+// memoria: si la app se cerraba antes de que el servidor respondiera, al reabrir Firestore reintentaba la
+// escritura, el servidor la rechazaba por la revisión y nadie la volvía a aplicar. Ahora el cambio se
+// guarda en el dispositivo, cifrado con la clave del hogar, y se vuelve a mezclar al abrir.
+
+const pendingConfigKey = (hid: string) => `2budget:pending-config:${hid}`
+const pendingConfigContext = (hid: string) => `pending-config:${hid}`
+/** Revisión del último cambio apuntado en esta sesión, por hogar. */
+const lastPendingConfigRev = new Map<string, string>()
+interface PendingConfig {
+  prev: AppConfig
+  next: AppConfig
+  rev: string
+}
+
+/** Guarda el cambio; si ya había otro sin confirmar, se juntan (desde el primero hasta el último). */
+async function savePendingConfig(dek: CryptoKey, hid: string, prev: AppConfig, next: AppConfig, rev: string) {
+  try {
+    const earlier = await readPendingConfig(dek, hid)
+    const entry: PendingConfig = { prev: earlier?.prev ?? prev, next, rev }
+    lastPendingConfigRev.set(hid, rev)
+    localStorage.setItem(pendingConfigKey(hid), await encryptJson(dek, entry, pendingConfigContext(hid)))
+  } catch (error) {
+    console.error("Error saving a pending settings change:", error)
+  }
+}
+
+async function readPendingConfig(dek: CryptoKey, hid: string): Promise<PendingConfig | null> {
+  const stored = typeof localStorage === "undefined" ? null : localStorage.getItem(pendingConfigKey(hid))
+  if (!stored) return null
+  try {
+    return await decryptJson<PendingConfig>(dek, stored, pendingConfigContext(hid))
+  } catch {
+    localStorage.removeItem(pendingConfigKey(hid))
+    return null
+  }
+}
+
+/** El servidor ha confirmado el cambio `rev`: si es el último apuntado, ya no queda nada pendiente. */
+async function clearPendingConfig(hid: string, rev: string) {
+  try {
+    if (lastPendingConfigRev.get(hid) === rev) localStorage.removeItem(pendingConfigKey(hid))
+  } catch {
+    // Sin almacenamiento en el dispositivo: no había nada apuntado.
+  }
+}
+
+/**
+ * @function replayPendingConfig
+ * @description Al abrir, con la configuración del servidor: si quedó un cambio sin confirmar y el servidor
+ *              no lo tiene (otra revisión), se vuelve a mezclar. Mezclar dos veces lo mismo no cambia nada.
+ */
+async function replayPendingConfig(db: Firestore, hid: string, dek: CryptoKey, serverRev: string): Promise<void> {
+  const pending = await readPendingConfig(dek, hid)
+  if (!pending) return
+  if (serverRev !== pending.rev) await mergeConfigOnServer(db, hid, dek, pending.prev, pending.next, DATA_VERSION)
+  localStorage.removeItem(pendingConfigKey(hid))
 }
 
 // ---------------------------------------------------------------------------
