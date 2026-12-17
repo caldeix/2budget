@@ -174,6 +174,7 @@ export function TransactionForm({
         date: transaction.date,
         nonComputable: transaction.nonComputable || false,
         categoryId: transaction.categoryId,
+        tag: transaction.tag ?? "",
       })
       setCategoryTouched(true)
     } else {
@@ -189,6 +190,7 @@ export function TransactionForm({
         date: getTodayDate(),
         nonComputable: false,
         categoryId: undefined,
+        tag: "",
       })
       setCategoryTouched(false)
     }
