@@ -59,6 +59,7 @@ import { FloatingActions } from "@/components/floating-actions"
 import { CumulativeBalanceCard } from "@/components/cumulative-balance-card"
 import { DocumentationModal } from "@/components/documentation-modal"
 import { UpdateNotice, UpdateRequired } from "@/components/update-notice"
+import { UnreadableDataNotice } from "@/components/unreadable-data-notice"
 import { LocalStorageNotice } from "@/components/local-storage-notice"
 import { IosInstallNotice } from "@/components/ios-install-notice"
 import { ClosingReminder } from "@/components/closing-reminder"
@@ -914,6 +915,7 @@ export default function HomePage() {
       )}
 
       {/* Modo local: los datos solo están en este navegador (ver `LocalStorageNotice`). */}
+      {!cloudTarget && !isTourActive && !isEmulator && <UnreadableDataNotice />}
       {!cloudTarget && !isTourActive && !isEmulator && <LocalStorageNotice />}
       {/* Con cuenta: cómo instalarla en iPhone (Safari no lo ofrece solo). */}
       {cloudTarget && !isTourActive && <IosInstallNotice />}
