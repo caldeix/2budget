@@ -10,6 +10,7 @@
 
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { FormError } from "@/components/ui/form-error"
 import type { CloudSession } from "@/hooks/use-cloud-session"
 import { getErrorMessage, resendVerificationEmail, signOut } from "@/lib/cloud/auth"
 import { LogOut, MailCheck } from "lucide-react"
@@ -71,7 +72,7 @@ export function VerifyEmailPanel({ session }: { session: CloudSession }) {
       </p>
 
       {info && <p className="text-sm text-green-600">{info}</p>}
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      <FormError message={error} />
 
       <div className="grid grid-cols-1 gap-3">
         <Button type="button" onClick={() => void handleCheck()} disabled={isBusy}>

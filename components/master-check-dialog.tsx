@@ -12,6 +12,7 @@ import type React from "react"
 import { useState } from "react"
 import { Modal } from "@/components/ui/modal"
 import { Button } from "@/components/ui/button"
+import { FormError } from "@/components/ui/form-error"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { MasterPasswordFields, validateNewMasterPassword } from "@/components/master-password-fields"
@@ -110,7 +111,7 @@ export function MasterCheckDialog({ isOpen, session, vault, onRecoveryCode }: Ma
                 required
               />
             </div>
-            {error && <p className="text-sm text-destructive">{error}</p>}
+            <FormError message={error} />
             {failedAttempts >= 2 && (
               <p className="text-xs text-amber-600">
                 ¿No la recuerdas? Usa tu código de recuperación para elegir una nueva antes de que sea tarde.
@@ -155,7 +156,7 @@ export function MasterCheckDialog({ isOpen, session, vault, onRecoveryCode }: Ma
               onPasswordChange={setNewMaster}
               onRepeatChange={setNewMasterRepeat}
             />
-            {error && <p className="text-sm text-destructive">{error}</p>}
+            <FormError message={error} />
             <div className="flex justify-end gap-2">
               <Button
                 type="button"

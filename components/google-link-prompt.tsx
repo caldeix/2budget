@@ -13,6 +13,7 @@ import type React from "react"
 import { useState } from "react"
 import type { Auth } from "firebase/auth"
 import { Button } from "@/components/ui/button"
+import { FormError } from "@/components/ui/form-error"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import type { GoogleLinkState } from "@/lib/cloud/google-link"
@@ -58,7 +59,7 @@ export function GoogleLinkPrompt({ auth, state }: GoogleLinkPromptProps) {
             Si ya usas 2Budget con otro email, une Google a esa cuenta para conservar tu hogar y tus datos.
           </p>
         </div>
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        <FormError message={error} />
         <div className="grid gap-3">
           <Button type="button" onClick={() => setShowForm(true)} disabled={isBusy}>
             Sí, unir Google a mi cuenta
@@ -112,7 +113,7 @@ export function GoogleLinkPrompt({ auth, state }: GoogleLinkPromptProps) {
           required
         />
       </div>
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      <FormError message={error} />
       <Button type="submit" className="w-full" disabled={isBusy}>
         {isBusy ? "Un momento..." : "Entrar y unir Google"}
       </Button>

@@ -586,6 +586,7 @@ export function TransactionsTable({
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder="Buscar transacciones..."
+                aria-label="Buscar transacciones por nombre"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="pl-10 w-full bg-input text-foreground border-border"
@@ -611,6 +612,7 @@ export function TransactionsTable({
               <select
                 value={filterType}
                 onChange={(e) => setFilterType(e.target.value as any)}
+                aria-label="Filtrar por tipo"
                 className="w-full px-3 py-2 border border-input rounded-md focus:outline-none focus:ring-2 focus:ring-primary bg-input text-foreground"
               >
                 <option value="all">Todos los tipos</option>
@@ -624,6 +626,7 @@ export function TransactionsTable({
               <select
                 value={filterCategory}
                 onChange={(e) => setFilterCategory(e.target.value as any)}
+                aria-label="Filtrar por categoría"
                 className="w-full px-3 py-2 border border-input rounded-md focus:outline-none focus:ring-2 focus:ring-primary bg-input text-foreground"
               >
                 <option value="all">Todas las categorías</option>

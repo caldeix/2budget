@@ -16,6 +16,7 @@ import { useState } from "react"
 import type { User } from "firebase/auth"
 import type { FirebaseServices } from "@/lib/cloud/firebase"
 import { Button } from "@/components/ui/button"
+import { FormError } from "@/components/ui/form-error"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { clearAllData, downloadAppData, emptyAppData, hasAppData, loadData } from "@/lib/storage"
@@ -197,7 +198,7 @@ export function HouseholdSetup({ services, user, singleMode, onRecoveryCode }: H
             onRepeatChange={setMasterRepeat}
           />
 
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          <FormError message={error} />
 
           <div className="flex justify-end gap-2">
             {!singleMode && (
@@ -426,7 +427,7 @@ export function HouseholdManager({
         </Button>
       )}
 
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      <FormError message={error} />
     </div>
   )
 }
