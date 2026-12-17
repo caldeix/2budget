@@ -30,7 +30,13 @@ service cloud.firestore {
         && request.auth.uid in getAfter(/databases/$(database)/documents/households/$(hid)).data.members;
     }
 
-    // Unirse con invitación: el usuario solo puede añadirse a sí mismo como Persona 2,
+    // Puesto libre en un hogar con un solo miembro (3.18.2). Antes quien se unía era siempre la Persona 2:
+    // si la que se había ido era la 1, el hogar quedaba con dos Personas 2.
+    function freeRole(household) {
+      return household.roles.get(household.members[0], 'person1') == 'person2' ? 'person1' : 'person2';
+    }
+
+    // Unirse con invitación: el usuario solo puede añadirse a sí mismo, en el puesto libre,
     // a un hogar que tiene un único miembro, citando un código vigente de ese mismo hogar.
     function isValidJoin(hid) {
       let before = resource.data;
@@ -42,7 +48,7 @@ service cloud.firestore {
         && after.members == before.members.concat([request.auth.uid])
         && after.diff(before).affectedKeys().hasOnly(['members', 'roles', 'memberEmails', 'joinCode'])
         && after.roles.diff(before.roles).affectedKeys().hasOnly([request.auth.uid])
-        && after.roles[request.auth.uid] == 'person2'
+        && after.roles[request.auth.uid] == freeRole(before)
         && after.memberEmails.diff(before.memberEmails).affectedKeys().hasOnly([request.auth.uid])
         && invite.householdId == hid
         && invite.expiresAt > request.time

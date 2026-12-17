@@ -72,7 +72,10 @@ import { saveCachedDek } from "@/lib/cloud/vault-cache"
 import type { MasterCheckState } from "@/lib/cloud/master-check"
 import type { UsageState } from "@/lib/cloud/usage"
 
-/** Rol de cada miembro en el hogar: quien lo crea es la Persona 1 y quien se une, la Persona 2. */
+/**
+ * Rol de cada miembro en el hogar: quien lo crea es la Persona 1 y quien se une ocupa el que esté libre
+ * (la Persona 2, salvo que la que se fue sea la 1).
+ */
 export type MemberRole = "person1" | "person2"
 
 /**
@@ -862,7 +865,7 @@ export async function createInvite(
 
 /**
  * @function joinHousehold
- * @description Une al usuario a un hogar con un código de invitación (pasa a ser la Persona 2):
+ * @description Une al usuario a un hogar con un código de invitación (ocupa el puesto libre):
  *              recupera la clave del hogar con el secreto del código y la vuelve a envolver con
  *              su propia contraseña maestra. Las reglas solo permiten añadir el propio uid, a un
  *              hogar de un miembro y con una invitación vigente de ese hogar.
@@ -905,21 +908,30 @@ export async function joinHousehold(
 
   // Todo en una sola escritura (3.0.3): unirse, su clave, su perfil y gastar la invitación. Las
   // reglas exigen que la invitación desaparezca en la misma escritura, así que no se puede reutilizar.
-  const batch = writeBatch(db)
-  batch.update(householdRef(db, householdId), {
-    members: arrayUnion(uid),
-    [`roles.${uid}`]: "person2",
-    [`memberEmails.${uid}`]: email,
-    joinCode: id,
-  })
-  batch.set(keyRef(db, householdId, uid), ownKey)
-  batch.set(recoveryRef(db, householdId, uid), recovery.wrapped)
-  batch.set(userRef(db, uid), { householdId, ...masterCheckFields() }, { merge: true })
-  batch.delete(inviteRef(db, id))
-  try {
+  const join = async (role: MemberRole) => {
+    const batch = writeBatch(db)
+    batch.update(householdRef(db, householdId), {
+      members: arrayUnion(uid),
+      [`roles.${uid}`]: role,
+      [`memberEmails.${uid}`]: email,
+      joinCode: id,
+    })
+    batch.set(keyRef(db, householdId, uid), ownKey)
+    batch.set(recoveryRef(db, householdId, uid), recovery.wrapped)
+    batch.set(userRef(db, uid), { householdId, ...masterCheckFields() }, { merge: true })
+    batch.delete(inviteRef(db, id))
     await batch.commit()
+  }
+  const isDenied = (error: unknown) => (error as { code?: string }).code === "permission-denied"
+  try {
+    // Quien se une aún no puede leer el hogar, así que no sabe qué puesto está libre: las reglas solo
+    // admiten ese (3.18.2). Si no es el de la Persona 2, es que la que se fue era la 1.
+    await join("person2").catch((error) => {
+      if (!isDenied(error)) throw error
+      return join("person1")
+    })
   } catch (error) {
-    if ((error as { code?: string }).code === "permission-denied") {
+    if (isDenied(error)) {
       throw new HouseholdError("No puedes unirte a este hogar: ya tiene dos miembros o el código no es válido.")
     }
     throw error
