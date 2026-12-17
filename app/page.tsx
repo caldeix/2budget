@@ -582,7 +582,10 @@ export default function HomePage() {
           : "Informe guardado. La compartida volverá a cuadrar al cerrar el próximo mes con su saldo real.",
         tone: "warning",
       })
-    } else setFlash(null) // Si este era el cierre que pedía actualizar un aviso anterior, ya está hecho.
+    } else if (!isTourActive) {
+      // También quita el aviso de un cierre anterior que pedía actualizar este.
+      setFlash({ text: `${formatMonthYear(month, year)} ${existingReport ? "actualizado" : "cerrado"}.`, tone: "success" })
+    }
   }
 
   const handleViewReport = (report: MonthlyReport) => {
@@ -1196,6 +1199,7 @@ export default function HomePage() {
           person2Name={data.config.person2Name}
           existingReport={getExistingReport(monthToCloseReport, yearToCloseReport)}
           singleMode={data.config.singleMode}
+          startAtZero={isTourActive}
           allTransactions={closingTransactions}
           laterSharedReports={laterClosingsToUpdate(monthToCloseReport, yearToCloseReport)}
         />
