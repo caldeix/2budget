@@ -13,7 +13,7 @@
 "use client"
 
 import type React from "react"
-import { useEffect, useState, useMemo } from "react"
+import { useEffect, useRef, useState, useMemo } from "react"
 import type { MonthlyReport, Transaction } from "@/types"
 import { Modal } from "@/components/ui/modal" // Componente base del modal.
 import { Button } from "@/components/ui/button" // Componente de botón.
@@ -125,7 +125,13 @@ export function MonthlyReportModal({
    * `useEffect` para inicializar los estados del dinero real cuando el modal se abre
    * o cuando se proporciona un informe existente (para edición).
    */
+  // Solo al abrir (3.19.0): si llega un cambio de la pareja con la ventana abierta, el informe es otro
+  // objeto y volver a rellenar borraría lo que se está escribiendo.
+  const filledForRef = useRef<string | null>(null)
   useEffect(() => {
+    const opening = isOpen ? `${year}-${month}` : null
+    if (opening === filledForRef.current) return
+    filledForRef.current = opening
     if (isOpen) {
       if (existingReport) {
         // Si hay un informe existente, precarga los valores de dinero real.
@@ -142,7 +148,7 @@ export function MonthlyReportModal({
       setIsRealMoneyChecked(false)
       setIsSubmitting(false) // Asegura que el estado de envío esté en falso al abrir.
     }
-  }, [isOpen, existingReport]) // Dependencias: se ejecuta cuando `isOpen` o `existingReport` cambian.
+  }, [isOpen, existingReport, month, year, startAtZero])
 
   // Cuenta compartida: el mes la usa si tiene alguna aportación. Entonces lo que se compara con el
   // dinero real de cada persona es su CUENTA (su balance menos su parte en la compartida), y la
