@@ -22,6 +22,22 @@ export type PendingDecision = "paid" | "move" | "drop"
 /** Lo que hace «No se pagará» con una transacción: dejarla a 0 € (fijos) o borrarla. */
 export type DropAction = "zero" | "delete"
 
+/**
+ * @function previewPending
+ * @description Las transacciones como quedarían con el plan, sin guardar nada (3.18.2): con ellas calcula
+ *              el cierre, y los cambios solo se aplican al generar el informe. Lo marcado como pagado no
+ *              cambia ninguna cuenta.
+ */
+export function previewPending(transactions: Transaction[], plan: PendingPlan | null): Transaction[] {
+  if (!plan) return transactions
+  const moved = new Map(plan.moved.map(({ id, date }) => [id, date]))
+  const zeroed = new Set(plan.zeroed)
+  const deleted = new Set(plan.deleted)
+  return transactions
+    .filter((t) => !deleted.has(t.id))
+    .map((t) => (moved.has(t.id) ? { ...t, date: moved.get(t.id)! } : zeroed.has(t.id) ? { ...t, amount: 0 } : t))
+}
+
 /** Gastos y aportaciones del mes aún sin pagar (ni enviar). */
 export function pendingAtClose(monthTransactions: Transaction[]): Transaction[] {
   return monthTransactions.filter((t) => isPayable(t) && !t.paid)

@@ -70,7 +70,7 @@ import { APP_VERSION, isOlderVersion } from "@/lib/app-version"
 import { ConfirmCopyModal } from "@/components/confirm-copy-modal"
 import { PaidReconciliationModal } from "@/components/paid-reconciliation-modal"
 import { PendingAtCloseModal } from "@/components/pending-at-close-modal"
-import { nextOpenMonth, pendingAtClose, planPending, type PendingDecision } from "@/lib/closing-pending"
+import { nextOpenMonth, pendingAtClose, planPending, previewPending, type PendingDecision, type PendingPlan } from "@/lib/closing-pending"
 import { AccountModal } from "@/components/account-modal"
 import { CloudStatus } from "@/components/cloud-status"
 import { VaultUnlock } from "@/components/vault-unlock"
@@ -159,6 +159,8 @@ export default function HomePage() {
   const [isReportModalOpen, setIsReportModalOpen] = useState(false)
   // Pendientes del mes que se va a cerrar (3.14.0): con ellos, la ventana de pendientes está abierta.
   const [pendingToClose, setPendingToClose] = useState<Transaction[] | null>(null)
+  // Lo decidido con ellos: se aplica al generar el informe, no antes (si se cancela, no cambia nada).
+  const [pendingPlan, setPendingPlan] = useState<PendingPlan | null>(null)
   const [selectedReport, setSelectedReport] = useState<MonthlyReport | null>(null)
   const [isReportsListOpen, setIsReportsListOpen] = useState(false)
   const [isEvolutionOpen, setIsEvolutionOpen] = useState(false)
@@ -478,6 +480,7 @@ export default function HomePage() {
   const openReportModal = (month: number, year: number) => {
     setMonthToCloseReport(month)
     setYearToCloseReport(year)
+    setPendingPlan(null)
     const pending = pendingAtClose(getTransactionsForMonth(month, year))
     if (pending.length > 0) setPendingToClose(pending)
     else setIsReportModalOpen(true)
@@ -487,15 +490,30 @@ export default function HomePage() {
   const pendingMoveTo = nextOpenMonth(monthToCloseReport, yearToCloseReport, (m, y) => Boolean(getExistingReport(m, y)))
 
   const handlePendingConfirm = (decisions: Record<string, PendingDecision>) => {
-    const plan = planPending(pendingToClose ?? [], decisions, pendingMoveTo)
+    setPendingPlan(planPending(pendingToClose ?? [], decisions, pendingMoveTo))
+    setPendingToClose(null)
+    setIsReportModalOpen(true)
+  }
+
+  const applyPendingPlan = (plan: PendingPlan) => {
     if (plan.paid.length) setTransactionsPaid(plan.paid, true)
     for (const { id, date } of plan.moved) updateTransaction(id, { date })
     for (const id of plan.zeroed) updateTransaction(id, { amount: 0 })
     if (plan.zeroed.length) setTransactionsPaid(plan.zeroed, true)
     for (const id of plan.deleted) deleteTransaction(id)
-    setPendingToClose(null)
-    setIsReportModalOpen(true)
   }
+
+  const closeReportModal = () => {
+    setIsReportModalOpen(false)
+    setPendingPlan(null)
+  }
+
+  // Lo que ve la ventana de cierre: las transacciones con lo decidido ya aplicado.
+  const closingTransactions = useMemo(() => previewPending(data.transactions, pendingPlan), [data.transactions, pendingPlan])
+  const closingMonthTransactions = useMemo(
+    () => closingTransactions.filter((t) => t.date.startsWith(`${yearToCloseReport}-${String(monthToCloseReport).padStart(2, "0")}`)),
+    [closingTransactions, monthToCloseReport, yearToCloseReport],
+  )
 
   const handleOpenReportModalForCurrentMonth = () => openReportModal(actualCurrentMonth, actualCurrentYear)
 
@@ -535,8 +553,9 @@ export default function HomePage() {
       sharedBalanceUntil(data.transactions, month, year).shared,
       existingReport?.sharedAdjustment ?? 0,
     )
+    if (pendingPlan) applyPendingPlan(pendingPlan)
     createOrUpdateReport(reportDataFromModal, adjustmentTransactionsToCreate, existingReport?.id)
-    setIsReportModalOpen(false)
+    closeReportModal()
     // Si cambia el saldo de la compartida, los cierres siguientes con compartida dejan de cuadrar. También
     // al cerrar por primera vez un mes anterior a otro ya cerrado (3.18.2).
     const { sharedRealMoney } = reportDataFromModal
@@ -1153,16 +1172,16 @@ export default function HomePage() {
       {isReportModalOpen && (
         <MonthlyReportModalComponent
           isOpen={isReportModalOpen}
-          onClose={() => setIsReportModalOpen(false)}
+          onClose={closeReportModal}
           onSave={handleReportSubmission}
           month={monthToCloseReport}
           year={yearToCloseReport}
-          transactions={getTransactionsForMonth(monthToCloseReport, yearToCloseReport)}
+          transactions={closingMonthTransactions}
           person1Name={data.config.person1Name}
           person2Name={data.config.person2Name}
           existingReport={getExistingReport(monthToCloseReport, yearToCloseReport)}
           singleMode={data.config.singleMode}
-          allTransactions={data.transactions}
+          allTransactions={closingTransactions}
           laterSharedReports={laterClosingsToUpdate(monthToCloseReport, yearToCloseReport)}
         />
       )}

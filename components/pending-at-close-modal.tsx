@@ -83,7 +83,7 @@ export function PendingAtCloseModal({
       <div className="p-6 space-y-4">
         <p className="text-sm text-muted-foreground">
           Antes de cerrar {monthName}, di qué pasa con lo que sigue sin pagar. Si no, el cierre lo contaría como
-          gastado y el ajuste saldría descuadrado.
+          gastado y el ajuste saldría descuadrado. No se cambia nada hasta que generes el informe.
         </p>
 
         <div className="max-h-[50vh] overflow-y-auto divide-y divide-border rounded-lg border">
@@ -153,8 +153,8 @@ export function PendingAtCloseModal({
 
         {isConfirmingDelete && (
           <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-            Se {toDelete.length === 1 ? "borrará" : "borrarán"} {toDelete.map((t) => `«${t.name}»`).join(", ")}. No se
-            puede deshacer. Pulsa otra vez para seguir.
+            Se {toDelete.length === 1 ? "borrará" : "borrarán"} {toDelete.map((t) => `«${t.name}»`).join(", ")}. Se hará
+            al generar el informe y no se podrá deshacer. Pulsa otra vez para seguir.
           </p>
         )}
 
