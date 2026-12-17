@@ -9,7 +9,7 @@
 [![Autor: caldeix](https://img.shields.io/badge/autor-caldeix-181717?logo=github&logoColor=white)](https://github.com/caldeix)
 [![© 2026 Caldeix](https://img.shields.io/badge/%C2%A9_2026-Caldeix-D4AF37)](LICENSE)
 
-![Version](https://img.shields.io/badge/Version-3.22.0-gold.svg)
+![Version](https://img.shields.io/badge/Version-3.22.1-gold.svg)
 ![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=next.js&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
@@ -90,6 +90,15 @@ los dos usan la carpeta `.next`. Los tipos se revisan con `npx tsc --noEmit`.
 ---
 
 ## Changelog
+
+### v3.22.1 — Orden y limpieza
+
+- **Lector de pantalla** — El contenido va en `<main>`, la lista de transacciones se anuncia como lista y la sugerencia de nombre elegida con las flechas se lee en voz alta
+- **Reducir movimiento** — Con esa opción del sistema activada, la app no anima nada
+- **Orden por dentro** — El cierre de mes deja la página y la ventana: el flujo va en `hooks/use-month-closing.ts` y los cálculos en `lib/closing.ts`. Se comporta igual que antes
+- Fuera tres funciones que no usaba nadie, y los tipos de React son los de la versión que usa la app (18)
+- El README explica cómo arrancar, compilar y publicar el proyecto
+- SemVer: 3.22.0 → 3.22.1 (PATCH)
 
 ### v3.22.0 — Hogar e invitaciones bajo control
 
