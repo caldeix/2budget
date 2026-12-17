@@ -127,6 +127,7 @@ export default function HomePage() {
     applyCategoryToName,
     setTransactionsPaid,
     deleteTransaction,
+    restoreTransaction,
     updateConfig,
     createOrUpdateReport,
     deleteReport,
@@ -469,6 +470,18 @@ export default function HomePage() {
   const handleEditTransaction = (transaction: Transaction) => {
     setEditingTransaction(transaction)
     setIsTransactionFormOpen(true)
+  }
+
+  // Borrar no pide confirmación, pero se puede deshacer desde el aviso (3.19.0).
+  const handleDeleteTransaction = (id: string) => {
+    const deleted = data.transactions.find((t) => t.id === id)
+    if (!deleted || isTourActive) return
+    deleteTransaction(id)
+    setFlash({
+      text: `«${deleted.name}» borrado.`,
+      tone: "success",
+      action: { label: "Deshacer", onClick: () => restoreTransaction(deleted) },
+    })
   }
 
   const handleCloseTransactionForm = () => {
@@ -1071,7 +1084,7 @@ export default function HomePage() {
               person1Name={data.config.person1Name}
               person2Name={data.config.person2Name}
               onEdit={handleEditTransaction}
-              onDelete={deleteTransaction}
+              onDelete={handleDeleteTransaction}
               onTogglePaid={(id, paid) => setTransactionsPaid([id], paid)}
               selectedMonth={selectedMonth}
               selectedYear={selectedYear}
